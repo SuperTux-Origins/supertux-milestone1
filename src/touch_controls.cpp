@@ -1425,7 +1425,40 @@ bool touch_controls_process_event(SDL_Event& event, bool* want_escape)
       if (esc && !binding)
         tc_inject_menu_key(menu, SDLK_ESCAPE);
       else if (!ate)
-        menu->event(event);
+        {
+          menu->event(event);
+#ifdef USE_SDL2
+          /* Menu only handles mouse. Touch→mouse synthesis is off so that
+             gameplay multitouch works; translate FINGER* to mouse here. */
+          if (event.type == SDL_FINGERDOWN
+              || event.type == SDL_FINGERUP
+              || event.type == SDL_FINGERMOTION)
+            {
+              int wx = 0, wy = 0;
+              tc_event_to_window(event.tfinger.x, event.tfinger.y, &wx, &wy);
+              SDL_Event syn;
+              memset(&syn, 0, sizeof(syn));
+              if (event.type == SDL_FINGERMOTION)
+                {
+                  syn.type = SDL_MOUSEMOTION;
+                  syn.motion.x = wx;
+                  syn.motion.y = wy;
+                  syn.motion.state = SDL_BUTTON(SDL_BUTTON_LEFT);
+                }
+              else
+                {
+                  syn.type = (event.type == SDL_FINGERDOWN)
+                             ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+                  syn.button.button = SDL_BUTTON_LEFT;
+                  syn.button.x = wx;
+                  syn.button.y = wy;
+                  syn.button.state = (event.type == SDL_FINGERDOWN)
+                                   ? SDL_PRESSED : SDL_RELEASED;
+                }
+              menu->event(syn);
+            }
+#endif
+        }
 
       /* Do not inject pad nav as KEYDOWNs while binding a key — that would
          capture SDLK_UP/RETURN etc. into the configurator. */

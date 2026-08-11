@@ -24,7 +24,7 @@
   description = "A 2D platform game featuring Tux the penguin (Milestone 1)";
 
   inputs = rec {
-    nixpkgs.url = "github:NixOS/nixpkgs?ref=nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs?ref=nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
 
     tinycmmc.url = "github:grumbel/tinycmmc";
@@ -34,11 +34,9 @@
     # Exposed under packages.x86_64-windows / i686-windows via eachWin32SystemWithPkgs.
     SDL2-win32.url = "github:grumnix/SDL2-win32";
     SDL2-win32.inputs.nixpkgs.follows = "nixpkgs";
-    SDL2-win32.inputs.tinycmmc.follows = "tinycmmc";
 
     SDL2_image-win32.url = "github:grumnix/SDL2_image-win32";
     SDL2_image-win32.inputs.nixpkgs.follows = "nixpkgs";
-    SDL2_image-win32.inputs.tinycmmc.follows = "tinycmmc";
 
     SDL2_mixer-win32-x64 = {
       url = "https://github.com/libsdl-org/SDL_mixer/releases/download/release-2.8.1/SDL2_mixer-2.8.1-win32-x64.zip";

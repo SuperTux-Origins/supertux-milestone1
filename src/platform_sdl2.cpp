@@ -755,6 +755,16 @@ bool platform_video_init(bool fullscreen, bool opengl)
 #endif
 #endif
 
+  /* Prefer real SDL_FINGER* multitouch over a synthetic single mouse
+     stream (needed for side-panel two-thumb chords). Re-asserted when
+     touch controls are enabled. */
+#ifdef SDL_HINT_TOUCH_MOUSE_EVENTS
+  SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+#endif
+#ifdef SDL_HINT_MOUSE_TOUCH_EVENTS
+  SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+#endif
+
   if (SDL_InitSubSystem(SDL_INIT_VIDEO) < 0)
     {
       fprintf(stderr, "Error: SDL_InitSubSystem(VIDEO): %s\n", SDL_GetError());

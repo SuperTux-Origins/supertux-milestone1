@@ -208,6 +208,18 @@ void touch_controls_set_enabled(bool enabled)
   tc_enabled = enabled;
   if (enabled)
     {
+#ifdef USE_SDL2
+      /* Real multitouch requires FINGER* events. Default SDL synthesizes a
+         single mouse stream from the primary touch, which overwrites our
+         side-panel finger ids and breaks chord (jump while running). */
+#ifdef SDL_HINT_TOUCH_MOUSE_EVENTS
+      SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+#endif
+#ifdef SDL_HINT_MOUSE_TOUCH_EVENTS
+      /* Keep mouse→touch off so a desktop mouse stays a single pointer. */
+      SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+#endif
+#endif
       platform_set_content_margins(TC_MARGIN_L, TC_MARGIN_R,
                                    TC_MARGIN_T, TC_MARGIN_B);
       tc_layout();
@@ -918,10 +930,12 @@ tc_sides_event(const SDL_Event& event)
           }
       }
       break;
-#ifndef __ANDROID__
-    /* Desktop: mouse can drive one side at a time for testing. */
+    /* Side panels are finger-only. Mouse is a single pointer and must not
+       share state with FINGER* ids (that broke two-thumb chords). A lone
+       mouse is accepted only when the system reports no touch devices. */
     case SDL_MOUSEBUTTONDOWN:
-      if (event.button.button == SDL_BUTTON_LEFT)
+      if (event.button.button == SDL_BUTTON_LEFT
+          && SDL_GetNumTouchDevices() == 0)
         {
           int x = event.button.x, y = event.button.y;
           if (tc_hit_raw(x, y) == TC_MENU)
@@ -933,7 +947,8 @@ tc_sides_event(const SDL_Event& event)
         }
       break;
     case SDL_MOUSEBUTTONUP:
-      if (event.button.button == SDL_BUTTON_LEFT)
+      if (event.button.button == SDL_BUTTON_LEFT
+          && SDL_GetNumTouchDevices() == 0)
         {
           if (tc_btn[TC_MENU].has_finger && tc_btn[TC_MENU].finger == (TcFingerId)-1)
             {
@@ -957,13 +972,11 @@ tc_sides_event(const SDL_Event& event)
         }
       break;
     case SDL_MOUSEMOTION:
-      if (event.motion.state & SDL_BUTTON(SDL_BUTTON_LEFT))
-        {
-          if (tc_side_left_down || tc_side_right_down)
-            return tc_sides_assign((TcFingerId)-1, event.motion.x, event.motion.y, false);
-        }
+      if (SDL_GetNumTouchDevices() == 0
+          && (event.motion.state & SDL_BUTTON(SDL_BUTTON_LEFT))
+          && (tc_side_left_down || tc_side_right_down))
+        return tc_sides_assign((TcFingerId)-1, event.motion.x, event.motion.y, false);
       break;
-#endif
     default:
       break;
     }
@@ -1227,22 +1240,25 @@ void touch_controls_draw(void)
                                   tc_btn[TC_MENU].w, tc_btn[TC_MENU].h,
                                   60, 60, 180, alpha);
       }
-      /* Debug: Action/Run engagement (top centre, permanent for now). */
+      /* Debug: Jump / Action engagement (top centre, permanent for now). */
       {
-        bool fire = tc_btn[TC_ACTION].held || tc_sticky_run
-                    || (tc_side_left_run && tc_side_left_down)
-                    || (tc_side_right_run && tc_side_right_down);
+        bool jump = tc_btn[TC_JUMP].held || tc_btn[TC_BOTH].held
+                    || (tc_side_left_down && tc_side_right_down);
+        bool action = tc_btn[TC_ACTION].held || tc_btn[TC_BOTH].held
+                      || tc_sticky_run
+                      || (tc_side_left_run && tc_side_left_down)
+                      || (tc_side_right_run && tc_side_right_down);
         int cx = ww / 2;
         int rw = 18, rh = 10, gap = 6;
         int x0 = cx - (2 * rw + gap) / 2;
         int y0 = 8;
+        /* Left rect = Jump (green), right rect = Action (red). */
         platform_overlay_fillrect(x0, y0, rw, rh,
-                                  fire ? 40 : 80, fire ? 200 : 80, 40,
-                                  fire ? 220 : 90);
+                                  40, jump ? 200 : 80, 40,
+                                  jump ? 220 : 90);
         platform_overlay_fillrect(x0 + rw + gap, y0, rw, rh,
-                                  tc_sticky_run ? 40 : 80,
-                                  tc_sticky_run ? 200 : 80,
-                                  40, tc_sticky_run ? 220 : 90);
+                                  action ? 200 : 80, 40, 40,
+                                  action ? 220 : 90);
       }
       platform_overlay_end();
       return;
@@ -1288,20 +1304,20 @@ void touch_controls_draw(void)
                                 tc_btn[i].w, tc_btn[i].h,
                                 r, g, b, alpha);
     }
-  /* Debug: Action engaged / sticky Run (top centre). */
+  /* Debug: Jump / Action engagement (top centre). */
   {
-    bool fire = tc_btn[TC_ACTION].held || tc_btn[TC_BOTH].held || tc_sticky_run;
+    bool jump = tc_btn[TC_JUMP].held || tc_btn[TC_BOTH].held;
+    bool action = tc_btn[TC_ACTION].held || tc_btn[TC_BOTH].held || tc_sticky_run;
     int cx = ww / 2;
     int rw = 18, rh = 10, gap = 6;
     int x0 = cx - (2 * rw + gap) / 2;
     int y0 = 8;
     platform_overlay_fillrect(x0, y0, rw, rh,
-                              fire ? 40 : 80, fire ? 200 : 80, 40,
-                              fire ? 220 : 90);
+                              40, jump ? 200 : 80, 40,
+                              jump ? 220 : 90);
     platform_overlay_fillrect(x0 + rw + gap, y0, rw, rh,
-                              tc_sticky_run ? 40 : 80,
-                              tc_sticky_run ? 200 : 80,
-                              40, tc_sticky_run ? 220 : 90);
+                              action ? 200 : 80, 40, 40,
+                              action ? 220 : 90);
   }
   platform_overlay_end();
 }

@@ -85,7 +85,8 @@
         isWin = pkgs.stdenv.hostPlatform.isWindows;
         versionBase = lib.strings.removeSuffix "\n" (builtins.readFile ./VERSION);
         gitRev = "${self.shortRev or self.dirtyShortRev or "dirty"}";
-        version = "${versionBase}+g${gitRev}";
+        # 0.1.5-dev.1234+ge9d65bb — -dev from VERSION, revCount monotone, shortRev identity
+        version = "${versionBase}.${toString (self.revCount or 0)}+g${gitRev}";
 
         # ---- SuperTux derivation (native Linux) ----
         mkSuperTuxLinux = {

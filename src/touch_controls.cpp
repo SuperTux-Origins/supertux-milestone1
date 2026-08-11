@@ -64,8 +64,11 @@ static bool tc_sticky_action = false;
 /* 0 = virtual pad (buttons), 1 = left/right side panels. */
 static int tc_scheme = 0;
 
-/* Scheme 1: one finger on a half = walk that way; both halves held =
-   left half → jump, right half → run/action (no walk from those holds). */
+/* Scheme 1 — lower side strips (Option A, horizontal split per side):
+ *   Left  outer = walk left;  left  inner = walk left  + run
+ *   Right inner = walk right + run; right outer = walk right
+ * Chord (both sides held) = Jump; run if either finger is on a run strip.
+ * Center of the screen stays free for menu/mouse clicks. */
 #ifdef USE_SDL2
 static SDL_FingerID tc_side_left_finger = (SDL_FingerID)-1;
 static SDL_FingerID tc_side_right_finger = (SDL_FingerID)-1;
@@ -75,6 +78,17 @@ static int tc_side_right_finger = -1;
 #endif
 static bool tc_side_left_down = false;
 static bool tc_side_right_down = false;
+static bool tc_side_left_run = false;   /* finger on left inner (run) strip */
+static bool tc_side_right_run = false;  /* finger on right inner (run) strip */
+
+/* Virtual pad: Run sticks after Action+direction until the whole d-pad
+   (including its centre) is released. */
+static bool tc_sticky_run = false;
+
+/* Side-panel geometry (window pixels), refreshed from layout size. */
+static int tc_side_w = 0;
+static int tc_side_h = 0;
+static int tc_side_y = 0;
 
 /* Default content margins when the pad is enabled (fractions of window). */
 static const float TC_MARGIN_L = 0.11f;
@@ -158,6 +172,15 @@ tc_layout(void)
   tc_btn[TC_MENU].w = face_s;
   tc_btn[TC_MENU].h = face_s;
 
+  /* Side panels: ~22% width each, lower ~38% of height; centre free. */
+  tc_side_w = ww * 22 / 100;
+  if (tc_side_w < 64) tc_side_w = 64;
+  if (tc_side_w > ww / 3) tc_side_w = ww / 3;
+  tc_side_h = wh * 38 / 100;
+  if (tc_side_h < 96) tc_side_h = 96;
+  if (tc_side_h > wh / 2) tc_side_h = wh / 2;
+  tc_side_y = wh - tc_side_h;
+
   if (!tc_inited_layout)
     {
       for (int i = 0; i < TC_COUNT; ++i)
@@ -239,8 +262,11 @@ void touch_controls_reset(void)
   tc_sticky_dpad = -1;
   tc_sticky_jump = false;
   tc_sticky_action = false;
+  tc_sticky_run = false;
   tc_side_left_down = false;
   tc_side_right_down = false;
+  tc_side_left_run = false;
+  tc_side_right_run = false;
 #ifdef USE_SDL2
   tc_side_left_finger = (SDL_FingerID)-1;
   tc_side_right_finger = (SDL_FingerID)-1;
@@ -481,11 +507,63 @@ tc_press(int id, TcFingerId finger)
  * physical keyboard can still hold the same action).
  * release: clear an axis only when no pad button still provides it.
  */
+/* True if (x,y) is inside the d-pad hull (four arms + centre gap). */
+static bool
+tc_point_in_dpad_hull(int x, int y)
+{
+  int L = tc_btn[TC_LEFT].x;
+  int R = tc_btn[TC_RIGHT].x + tc_btn[TC_RIGHT].w;
+  int T = tc_btn[TC_UP].y;
+  int B = tc_btn[TC_DOWN].y + tc_btn[TC_DOWN].h;
+  return x >= L && x < R && y >= T && y < B;
+}
+
+static bool
+tc_dpad_dir_held(void)
+{
+  return tc_btn[TC_LEFT].held || tc_btn[TC_RIGHT].held
+      || tc_btn[TC_UP].held || tc_btn[TC_DOWN].held;
+}
+
+/* Engage sticky Run when Action + a d-pad direction are held together.
+   Clear only when no finger remains on the d-pad hull (centre still counts). */
+static void
+tc_update_sticky_run(void)
+{
+  bool action = tc_btn[TC_ACTION].held || tc_btn[TC_BOTH].held;
+  if (action && tc_dpad_dir_held())
+    tc_sticky_run = true;
+
+  if (!tc_sticky_run)
+    return;
+
+  /* Still on d-pad if any direction is held, or a tracked finger sits in the hull. */
+  if (tc_dpad_dir_held())
+    return;
+  for (int i = TC_LEFT; i <= TC_DOWN; ++i)
+    {
+      if (tc_btn[i].has_finger)
+        return;
+    }
+  /* Action finger may have slid into the d-pad centre without a dir cell. */
+  if (tc_btn[TC_ACTION].has_finger || tc_btn[TC_BOTH].has_finger)
+    {
+      /* No reliable last-xy; keep sticky only while a dir cell is held.
+         Centre-only contact is handled in move/release via hull tests. */
+    }
+  /* If sticky_dpad is active we still consider contact present. */
+  if (tc_sticky_dpad >= 0)
+    return;
+
+  tc_sticky_run = false;
+}
+
 static void
 tc_apply_player_downs(void)
 {
   if (!tc_player)
     return;
+  tc_update_sticky_run();
   if (tc_btn[TC_LEFT].held)
     tc_player->input.left = DOWN;
   if (tc_btn[TC_RIGHT].held)
@@ -494,7 +572,7 @@ tc_apply_player_downs(void)
     tc_player->input.down = DOWN;
   if (tc_btn[TC_UP].held || tc_btn[TC_JUMP].held || tc_btn[TC_BOTH].held)
     tc_player->input.up = DOWN;
-  if (tc_btn[TC_ACTION].held || tc_btn[TC_BOTH].held)
+  if (tc_btn[TC_ACTION].held || tc_btn[TC_BOTH].held || tc_sticky_run)
     tc_player->input.fire = DOWN;
 }
 
@@ -530,12 +608,12 @@ tc_release_button(int i)
         tc_player->input.up = UP;
       if (i == TC_BOTH || i == TC_ACTION)
         {
-          if (!tc_btn[TC_ACTION].held && !tc_btn[TC_BOTH].held)
+          if (!tc_btn[TC_ACTION].held && !tc_btn[TC_BOTH].held && !tc_sticky_run)
             tc_player->input.fire = UP;
         }
       break;
     case TC_ACTION:
-      if (!tc_btn[TC_ACTION].held && !tc_btn[TC_BOTH].held)
+      if (!tc_btn[TC_ACTION].held && !tc_btn[TC_BOTH].held && !tc_sticky_run)
         tc_player->input.fire = UP;
       break;
     default:
@@ -564,9 +642,22 @@ tc_release_finger(TcFingerId finger)
       tc_sticky_both = false;
       tc_sticky_jump = false;
       tc_sticky_action = false;
+      /* sticky_run survives Action lift if a d-pad direction is still held. */
     }
   if (owned_dpad)
     tc_sticky_dpad = -1;
+  tc_update_sticky_run();
+  /* Force-clear sticky run when this lift leaves no d-pad direction and
+     no other finger owns a d-pad cell (centre-only contact ends on lift). */
+  if (tc_sticky_run && !tc_dpad_dir_held())
+    {
+      bool other_dpad = false;
+      for (int i = TC_LEFT; i <= TC_DOWN; ++i)
+        if (tc_btn[i].has_finger)
+          other_dpad = true;
+      if (!other_dpad)
+        tc_sticky_run = false;
+    }
 }
 
 static void
@@ -579,8 +670,11 @@ tc_move_finger(TcFingerId finger, int x, int y)
     tc_press(hit, finger);
   else if (tc_sticky_dpad >= 0)
     {
-      /* Off every pad cell: drop sticky so a later press starts clean. */
+      /* Off every pad cell: drop sticky direction. Sticky run stays if
+         still inside the d-pad hull (thumb resting in the centre). */
       tc_sticky_dpad = -1;
+      if (tc_sticky_run && !tc_point_in_dpad_hull(x, y))
+        tc_sticky_run = false;
     }
   for (int i = 0; i < TC_COUNT; ++i)
     {
@@ -599,17 +693,64 @@ tc_move_finger(TcFingerId finger, int x, int y)
           tc_release_button(i);
           continue;
         }
+      /* Sliding Action finger onto the d-pad: keep sticky run if engaged. */
+      if ((i == TC_ACTION || i == TC_BOTH)
+          && hit >= TC_LEFT && hit <= TC_DOWN
+          && tc_sticky_run)
+        {
+          tc_release_button(i);
+          continue;
+        }
+      /* Finger parked in d-pad centre: keep sticky run, drop cells. */
+      if (hit < 0 && tc_point_in_dpad_hull(x, y) && tc_sticky_run
+          && (i == TC_ACTION || i == TC_BOTH || (i >= TC_LEFT && i <= TC_DOWN)))
+        {
+          if (i >= TC_LEFT && i <= TC_DOWN)
+            tc_release_button(i);
+          continue;
+        }
       tc_release_button(i);
     }
+  tc_update_sticky_run();
 }
 
 
 /* ---- Side panels (scheme 1) -------------------------------------------
- * Left half of the screen  = walk left when alone.
- * Right half of the screen = walk right when alone.
- * Both halves held: left finger = Jump, right finger = Run/Action.
- * Menu button stays top-left.
+ * Lower side strips only (centre free for menu/mouse).
+ * Option A — each side split horizontally:
+ *   Left  outer | Left  inner(run)  ……  Right inner(run) | Right outer
+ * Alone: direction; inner strip also holds Run.
+ * Chord (both sides): Jump; Run if either finger is on an inner strip.
+ * Menu button stays top-left and is hit-tested first.
  */
+
+/* Zone codes: 0 = miss, 1 = left walk, 2 = left run, 3 = right run, 4 = right walk */
+static int
+tc_sides_zone(int wx, int wy)
+{
+  if (wy < tc_side_y)
+    return 0;
+  int half = tc_side_w / 2;
+  if (half < 1) half = 1;
+
+  /* Left strip */
+  if (wx >= 0 && wx < tc_side_w)
+    {
+      if (wx < half)
+        return 1; /* outer = walk left */
+      return 2;   /* inner = walk left + run */
+    }
+  /* Right strip */
+  int rx = tc_layout_ww - tc_side_w;
+  if (wx >= rx && wx < tc_layout_ww)
+    {
+      if (wx < rx + half)
+        return 3; /* inner = walk right + run */
+      return 4;   /* outer = walk right */
+    }
+  return 0;
+}
+
 static void
 tc_sides_clear_play(void)
 {
@@ -626,22 +767,95 @@ tc_sides_recompute(void)
   tc_sides_clear_play();
   if (tc_side_left_down && tc_side_right_down)
     {
-      /* Chord: sides become face buttons, not directions. */
+      /* Chord: Jump; Run if either side is on its run strip. */
       tc_btn[TC_JUMP].held = true;
       tc_btn[TC_JUMP].has_finger = true;
-      tc_btn[TC_ACTION].held = true;
-      tc_btn[TC_ACTION].has_finger = true;
+      if (tc_side_left_run || tc_side_right_run)
+        {
+          tc_btn[TC_ACTION].held = true;
+          tc_btn[TC_ACTION].has_finger = true;
+        }
     }
   else if (tc_side_left_down)
     {
       tc_btn[TC_LEFT].held = true;
       tc_btn[TC_LEFT].has_finger = true;
+      if (tc_side_left_run)
+        {
+          tc_btn[TC_ACTION].held = true;
+          tc_btn[TC_ACTION].has_finger = true;
+        }
     }
   else if (tc_side_right_down)
     {
       tc_btn[TC_RIGHT].held = true;
       tc_btn[TC_RIGHT].has_finger = true;
+      if (tc_side_right_run)
+        {
+          tc_btn[TC_ACTION].held = true;
+          tc_btn[TC_ACTION].has_finger = true;
+        }
     }
+}
+
+/* Apply a window point to left/right side state for one finger. */
+static bool
+tc_sides_assign(TcFingerId finger, int wx, int wy, bool is_down)
+{
+  int z = tc_sides_zone(wx, wy);
+  if (z == 0)
+    {
+      /* Left the active strips — release if this finger owned a side. */
+      if (finger == tc_side_left_finger)
+        {
+          tc_side_left_down = false;
+          tc_side_left_run = false;
+          tc_side_left_finger = (TcFingerId)-1;
+          tc_sides_recompute();
+          return true; /* still consumed while lifting out */
+        }
+      if (finger == tc_side_right_finger)
+        {
+          tc_side_right_down = false;
+          tc_side_right_run = false;
+          tc_side_right_finger = (TcFingerId)-1;
+          tc_sides_recompute();
+          return true;
+        }
+      return false;
+    }
+
+  bool left = (z == 1 || z == 2);
+  bool run = (z == 2 || z == 3);
+
+  if (left)
+    {
+      /* Moving from right → left: free the right slot. */
+      if (finger == tc_side_right_finger)
+        {
+          tc_side_right_down = false;
+          tc_side_right_run = false;
+          tc_side_right_finger = (TcFingerId)-1;
+        }
+      tc_side_left_finger = finger;
+      tc_side_left_down = true;
+      tc_side_left_run = run;
+    }
+  else
+    {
+      if (finger == tc_side_left_finger)
+        {
+          tc_side_left_down = false;
+          tc_side_left_run = false;
+          tc_side_left_finger = (TcFingerId)-1;
+        }
+      tc_side_right_finger = finger;
+      tc_side_right_down = true;
+      tc_side_right_run = run;
+    }
+  (void)is_down;
+  tc_sides_recompute();
+  return true;
 }
 
 static bool
@@ -659,18 +873,9 @@ tc_sides_event(const SDL_Event& event)
             tc_press(TC_MENU, event.tfinger.fingerId);
             return true;
           }
-        if (wx < tc_layout_ww / 2)
-          {
-            tc_side_left_finger = event.tfinger.fingerId;
-            tc_side_left_down = true;
-          }
-        else
-          {
-            tc_side_right_finger = event.tfinger.fingerId;
-            tc_side_right_down = true;
-          }
-        tc_sides_recompute();
-        return true;
+        /* Only consume presses that land on a side strip; centre passes
+           through for menu / mouse clicks. */
+        return tc_sides_assign(event.tfinger.fingerId, wx, wy, true);
       }
     case SDL_FINGERMOTION:
       {
@@ -682,28 +887,9 @@ tc_sides_event(const SDL_Event& event)
             tc_move_finger(event.tfinger.fingerId, wx, wy);
             return true;
           }
-        /* Allow sliding across the midline to re-assign the side. */
         if (event.tfinger.fingerId == tc_side_left_finger
             || event.tfinger.fingerId == tc_side_right_finger)
-          {
-            bool want_left = (wx < tc_layout_ww / 2);
-            if (event.tfinger.fingerId == tc_side_left_finger && !want_left)
-              {
-                tc_side_left_down = false;
-                tc_side_left_finger = (SDL_FingerID)-1;
-                tc_side_right_finger = event.tfinger.fingerId;
-                tc_side_right_down = true;
-              }
-            else if (event.tfinger.fingerId == tc_side_right_finger && want_left)
-              {
-                tc_side_right_down = false;
-                tc_side_right_finger = (SDL_FingerID)-1;
-                tc_side_left_finger = event.tfinger.fingerId;
-                tc_side_left_down = true;
-              }
-            tc_sides_recompute();
-            return true;
-          }
+          return tc_sides_assign(event.tfinger.fingerId, wx, wy, false);
       }
       break;
     case SDL_FINGERUP:
@@ -717,6 +903,7 @@ tc_sides_event(const SDL_Event& event)
         if (event.tfinger.fingerId == tc_side_left_finger)
           {
             tc_side_left_down = false;
+            tc_side_left_run = false;
             tc_side_left_finger = (SDL_FingerID)-1;
             tc_sides_recompute();
             return true;
@@ -724,12 +911,59 @@ tc_sides_event(const SDL_Event& event)
         if (event.tfinger.fingerId == tc_side_right_finger)
           {
             tc_side_right_down = false;
+            tc_side_right_run = false;
             tc_side_right_finger = (SDL_FingerID)-1;
             tc_sides_recompute();
             return true;
           }
       }
       break;
+#ifndef __ANDROID__
+    /* Desktop: mouse can drive one side at a time for testing. */
+    case SDL_MOUSEBUTTONDOWN:
+      if (event.button.button == SDL_BUTTON_LEFT)
+        {
+          int x = event.button.x, y = event.button.y;
+          if (tc_hit_raw(x, y) == TC_MENU)
+            {
+              tc_press(TC_MENU, (TcFingerId)-1);
+              return true;
+            }
+          return tc_sides_assign((TcFingerId)-1, x, y, true);
+        }
+      break;
+    case SDL_MOUSEBUTTONUP:
+      if (event.button.button == SDL_BUTTON_LEFT)
+        {
+          if (tc_btn[TC_MENU].has_finger && tc_btn[TC_MENU].finger == (TcFingerId)-1)
+            {
+              tc_release_finger((TcFingerId)-1);
+              return true;
+            }
+          if (tc_side_left_finger == (TcFingerId)-1 && tc_side_left_down)
+            {
+              tc_side_left_down = false;
+              tc_side_left_run = false;
+              tc_sides_recompute();
+              return true;
+            }
+          if (tc_side_right_finger == (TcFingerId)-1 && tc_side_right_down)
+            {
+              tc_side_right_down = false;
+              tc_side_right_run = false;
+              tc_sides_recompute();
+              return true;
+            }
+        }
+      break;
+    case SDL_MOUSEMOTION:
+      if (event.motion.state & SDL_BUTTON(SDL_BUTTON_LEFT))
+        {
+          if (tc_side_left_down || tc_side_right_down)
+            return tc_sides_assign((TcFingerId)-1, event.motion.x, event.motion.y, false);
+        }
+      break;
+#endif
     default:
       break;
     }
@@ -962,21 +1196,53 @@ void touch_controls_draw(void)
 
   tc_ensure_layout();
 
-  /* Side panels: left = ← / Jump, right = → / Run when both held. */
+  /* Side panels: lower side strips only; centre free for menu clicks. */
   if (tc_scheme == 1)
     {
-      int ww = tc_layout_ww, wh = tc_layout_wh;
+      int ww = tc_layout_ww;
+      int half = tc_side_w / 2;
+      if (half < 1) half = 1;
+      int rx = ww - tc_side_w;
       platform_overlay_begin();
-      int la = tc_side_left_down ? 70 : 28;
-      int ra = tc_side_right_down ? 70 : 28;
-      platform_overlay_fillrect(0, 0, ww / 2, wh, 40, 80, 140, la);
-      platform_overlay_fillrect(ww / 2, 0, ww - ww / 2, wh, 140, 70, 40, ra);
-      platform_overlay_fillrect(ww / 2 - 1, 0, 2, wh, 255, 255, 255, 50);
+      /* Left outer (walk) / left inner (run) */
+      {
+        int a0 = (tc_side_left_down && !tc_side_left_run) ? 90 : 32;
+        int a1 = (tc_side_left_down && tc_side_left_run) ? 100 : 40;
+        platform_overlay_fillrect(0, tc_side_y, half, tc_side_h, 40, 80, 140, a0);
+        platform_overlay_fillrect(half, tc_side_y, tc_side_w - half, tc_side_h,
+                                  40, 120, 180, a1);
+      }
+      /* Right inner (run) / right outer (walk) */
+      {
+        int a0 = (tc_side_right_down && tc_side_right_run) ? 100 : 40;
+        int a1 = (tc_side_right_down && !tc_side_right_run) ? 90 : 32;
+        platform_overlay_fillrect(rx, tc_side_y, half, tc_side_h, 180, 100, 40, a0);
+        platform_overlay_fillrect(rx + half, tc_side_y, tc_side_w - half, tc_side_h,
+                                  140, 70, 40, a1);
+      }
+      /* Menu — always reachable at top-left */
       {
         int alpha = tc_btn[TC_MENU].held ? 230 : 160;
         platform_overlay_fillrect(tc_btn[TC_MENU].x, tc_btn[TC_MENU].y,
                                   tc_btn[TC_MENU].w, tc_btn[TC_MENU].h,
                                   60, 60, 180, alpha);
+      }
+      /* Debug: Action/Run engagement (top centre, permanent for now). */
+      {
+        bool fire = tc_btn[TC_ACTION].held || tc_sticky_run
+                    || (tc_side_left_run && tc_side_left_down)
+                    || (tc_side_right_run && tc_side_right_down);
+        int cx = ww / 2;
+        int rw = 18, rh = 10, gap = 6;
+        int x0 = cx - (2 * rw + gap) / 2;
+        int y0 = 8;
+        platform_overlay_fillrect(x0, y0, rw, rh,
+                                  fire ? 40 : 80, fire ? 200 : 80, 40,
+                                  fire ? 220 : 90);
+        platform_overlay_fillrect(x0 + rw + gap, y0, rw, rh,
+                                  tc_sticky_run ? 40 : 80,
+                                  tc_sticky_run ? 200 : 80,
+                                  40, tc_sticky_run ? 220 : 90);
       }
       platform_overlay_end();
       return;
@@ -1022,6 +1288,21 @@ void touch_controls_draw(void)
                                 tc_btn[i].w, tc_btn[i].h,
                                 r, g, b, alpha);
     }
+  /* Debug: Action engaged / sticky Run (top centre). */
+  {
+    bool fire = tc_btn[TC_ACTION].held || tc_btn[TC_BOTH].held || tc_sticky_run;
+    int cx = ww / 2;
+    int rw = 18, rh = 10, gap = 6;
+    int x0 = cx - (2 * rw + gap) / 2;
+    int y0 = 8;
+    platform_overlay_fillrect(x0, y0, rw, rh,
+                              fire ? 40 : 80, fire ? 200 : 80, 40,
+                              fire ? 220 : 90);
+    platform_overlay_fillrect(x0 + rw + gap, y0, rw, rh,
+                              tc_sticky_run ? 40 : 80,
+                              tc_sticky_run ? 200 : 80,
+                              40, tc_sticky_run ? 220 : 90);
+  }
   platform_overlay_end();
 }
 

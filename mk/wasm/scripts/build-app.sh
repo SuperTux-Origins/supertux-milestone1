@@ -33,7 +33,12 @@ ENABLE_GLES2="${ENABLE_GLES2:-1}"
 # Main path uses emscripten_set_main_loop + st_frame_delay() no-ops.
 # Default OFF (ENABLE_ASYNCIFY=0); set enableAsyncify = true in mkApp if needed.
 LINK_FLAGS=(
-  "SHELL:-sALLOW_MEMORY_GROWTH=1"
+  # Fixed heap: Chrome/WebGL reject ArrayBufferView backed by a *resizable*
+  # buffer (WASM memory with ALLOW_MEMORY_GROWTH). SuperTux M1 needs only
+  # modest RAM (data ~18MB + textures); 128MB is ample and keeps the buffer
+  # non-resizable so TextDecoder + texImage2D work without copies.
+  "SHELL:-sINITIAL_MEMORY=134217728"
+  "SHELL:-sALLOW_MEMORY_GROWTH=0"
   "SHELL:-sFULL_ES2=1"
   "SHELL:-sMIN_WEBGL_VERSION=1"
   "SHELL:-sMAX_WEBGL_VERSION=2"

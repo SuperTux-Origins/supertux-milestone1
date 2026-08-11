@@ -220,8 +220,13 @@ void touch_controls_set_enabled(bool enabled)
       SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 #endif
 #endif
-      platform_set_content_margins(TC_MARGIN_L, TC_MARGIN_R,
-                                   TC_MARGIN_T, TC_MARGIN_B);
+      /* Virtual pad reserves margin chrome; side panels only overlay
+         controls and must not shrink the playfield. */
+      if (tc_scheme == 1)
+        platform_set_content_margins(0.0f, 0.0f, 0.0f, 0.0f);
+      else
+        platform_set_content_margins(TC_MARGIN_L, TC_MARGIN_R,
+                                     TC_MARGIN_T, TC_MARGIN_B);
       tc_layout();
     }
   else
@@ -249,11 +254,12 @@ void touch_controls_set_scheme(int scheme)
     return;
   tc_scheme = scheme;
   touch_controls_reset();
-  /* Zones need almost no side chrome; pad keeps classic margins. */
+  /* Side panels: overlay only — do not change playfield size/background.
+     Virtual pad keeps classic margin chrome around the letterbox. */
   if (tc_enabled)
     {
       if (tc_scheme == 1)
-        platform_set_content_margins(0.04f, 0.04f, 0.04f, 0.06f);
+        platform_set_content_margins(0.0f, 0.0f, 0.0f, 0.0f);
       else
         platform_set_content_margins(TC_MARGIN_L, TC_MARGIN_R,
                                      TC_MARGIN_T, TC_MARGIN_B);
@@ -537,35 +543,30 @@ tc_dpad_dir_held(void)
       || tc_btn[TC_UP].held || tc_btn[TC_DOWN].held;
 }
 
-/* Engage sticky Run when Action + a d-pad direction are held together.
-   Clear only when no finger remains on the d-pad hull (centre still counts). */
+/* Sticky Run: engage whenever Action (or Both) is pressed, alone or with
+   the d-pad. Stays held until Action is no longer pressed *and* the d-pad
+   is fully released (centre still counts as on the d-pad). */
 static void
 tc_update_sticky_run(void)
 {
   bool action = tc_btn[TC_ACTION].held || tc_btn[TC_BOTH].held;
-  if (action && tc_dpad_dir_held())
+  if (action)
     tc_sticky_run = true;
 
   if (!tc_sticky_run)
     return;
 
-  /* Still on d-pad if any direction is held, or a tracked finger sits in the hull. */
-  if (tc_dpad_dir_held())
+  /* Keep while Action still held. */
+  if (action)
+    return;
+  /* Keep while any d-pad direction / sticky arm / hull contact remains. */
+  if (tc_dpad_dir_held() || tc_sticky_dpad >= 0)
     return;
   for (int i = TC_LEFT; i <= TC_DOWN; ++i)
     {
       if (tc_btn[i].has_finger)
         return;
     }
-  /* Action finger may have slid into the d-pad centre without a dir cell. */
-  if (tc_btn[TC_ACTION].has_finger || tc_btn[TC_BOTH].has_finger)
-    {
-      /* No reliable last-xy; keep sticky only while a dir cell is held.
-         Centre-only contact is handled in move/release via hull tests. */
-    }
-  /* If sticky_dpad is active we still consider contact present. */
-  if (tc_sticky_dpad >= 0)
-    return;
 
   tc_sticky_run = false;
 }

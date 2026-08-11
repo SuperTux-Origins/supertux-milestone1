@@ -274,6 +274,7 @@ EOF
         ENABLE_GLES2 = if enableGles2 then "1" else "0";
         ENABLE_ASYNCIFY = if enableAsyncify then "1" else "0";
         PROJECT_VERSION_FULL = versionFull;
+        GIT_REV = gitRev;
         WASM_SHELL = "${shell}";
         PKG_CONFIG_PATH = "${sdlWasmLibs}/lib/pkgconfig";
         ZLIB_WASM_LIBS = zlibWasmLibs;

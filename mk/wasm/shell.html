@@ -397,6 +397,11 @@
     var Module = {
       preRun: [],
       postRun: [function() { stEnableDisplayButtons(); stEnablePauseControls(); stEnableBackupButtons(); }],
+      // Cache-bust .js / .wasm / .data (and any other assets) so hard-reloads
+      // pick up a new build. Query uses the stamped git rev from the shell.
+      locateFile: function(path, prefix) {
+        return (prefix || '') + path + '?v=@gitRev@';
+      },
       print: function(text) {
         if (arguments.length > 1)
           text = Array.prototype.slice.call(arguments).join(' ');

@@ -46,6 +46,11 @@ LINK_FLAGS=(
   # quotes) survives CMake separate_arguments(NATIVE_COMMAND).
   "SHELL:-sEXPORTED_FUNCTIONS=_main,_st_emscripten_canvas_resize,_st_emscripten_canvas_native,_emscripten_pause_main_loop,_emscripten_resume_main_loop,_st_emscripten_audio_pause,_st_emscripten_audio_resume"
   "SHELL:-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,FS"
+  # Work around TextDecoder rejecting resizable ArrayBuffers (WASM memory with
+  # ALLOW_MEMORY_GROWTH). Newer browsers/Chrome throw:
+  #   Failed to execute 'decode' on 'TextDecoder': The provided ArrayBuffer value must not be resizable
+  # in UTF8ArrayToString / openat. Pure-JS decoder avoids the native path.
+  "SHELL:-sTEXTDECODER=0"
 )
 if [ "${ENABLE_ASYNCIFY:-0}" = 1 ]; then
   LINK_FLAGS+=("SHELL:-sASYNCIFY=1" "SHELL:-sASYNCIFY_STACK_SIZE=1048576")
@@ -115,6 +120,15 @@ done
 if [ ! -f "${APP_NAME}.html" ] && [ -f "build/${APP_NAME}" ]; then
   # May already be an html shell from SUFFIX.
   ls -la build/ || true
+fi
+
+# Cache-bust the main script tag (locateFile covers .wasm/.data loaded from JS).
+# {{{ SCRIPT }}} is expanded by emcc after our shell template, so the src has no query.
+cache_v="${GIT_REV:-${PROJECT_VERSION_FULL:-dev}}"
+if [ -f "${APP_NAME}.html" ] && [ -n "$cache_v" ]; then
+  # Only rewrite the primary app .js reference; leave other scripts alone.
+  sed -i "s|src=\"${APP_NAME}\\.js\"|src=\"${APP_NAME}.js?v=${cache_v}\"|g" "${APP_NAME}.html" || true
+  echo "==> cache-bust script src with ?v=${cache_v}"
 fi
 
 ls -la "${APP_NAME}".* 2>/dev/null || ls -la build/

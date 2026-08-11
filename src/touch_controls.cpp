@@ -80,6 +80,8 @@ static bool tc_side_left_down = false;
 static bool tc_side_right_down = false;
 static bool tc_side_left_run = false;   /* finger on left inner (run) strip */
 static bool tc_side_right_run = false;  /* finger on right inner (run) strip */
+/* Walk direction kept across a jump chord: -1 left, +1 right, 0 none. */
+static int tc_side_walk_dir = 0;
 
 /* Virtual pad: Run sticks after Action+direction until the whole d-pad
    (including its centre) is released. */
@@ -181,6 +183,25 @@ tc_layout(void)
   if (tc_side_h > wh / 2) tc_side_h = wh / 2;
   tc_side_y = wh - tc_side_h;
 
+  /* Scheme 1: Up/Down in the lower centre for worldmap navigation
+     (placement is provisional). Overrides the d-pad arm positions. */
+  if (tc_scheme == 1)
+    {
+      int ud = bs;
+      if (ud < 48) ud = 48;
+      if (ud > 80) ud = 80;
+      int ugap = gap;
+      if (ugap < 8) ugap = 8;
+      tc_btn[TC_UP].w = ud;
+      tc_btn[TC_UP].h = ud;
+      tc_btn[TC_UP].x = ww / 2 - ud / 2;
+      tc_btn[TC_UP].y = wh - pad - ud * 2 - ugap;
+      tc_btn[TC_DOWN].w = ud;
+      tc_btn[TC_DOWN].h = ud;
+      tc_btn[TC_DOWN].x = ww / 2 - ud / 2;
+      tc_btn[TC_DOWN].y = wh - pad - ud;
+    }
+
   if (!tc_inited_layout)
     {
       for (int i = 0; i < TC_COUNT; ++i)
@@ -220,13 +241,9 @@ void touch_controls_set_enabled(bool enabled)
       SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 #endif
 #endif
-      /* Virtual pad reserves margin chrome; side panels only overlay
-         controls and must not shrink the playfield. */
-      if (tc_scheme == 1)
-        platform_set_content_margins(0.0f, 0.0f, 0.0f, 0.0f);
-      else
-        platform_set_content_margins(TC_MARGIN_L, TC_MARGIN_R,
-                                     TC_MARGIN_T, TC_MARGIN_B);
+      /* Same margin chrome + decorative bezel for both schemes. */
+      platform_set_content_margins(TC_MARGIN_L, TC_MARGIN_R,
+                                   TC_MARGIN_T, TC_MARGIN_B);
       tc_layout();
     }
   else
@@ -254,15 +271,11 @@ void touch_controls_set_scheme(int scheme)
     return;
   tc_scheme = scheme;
   touch_controls_reset();
-  /* Side panels: overlay only — do not change playfield size/background.
-     Virtual pad keeps classic margin chrome around the letterbox. */
   if (tc_enabled)
     {
-      if (tc_scheme == 1)
-        platform_set_content_margins(0.0f, 0.0f, 0.0f, 0.0f);
-      else
-        platform_set_content_margins(TC_MARGIN_L, TC_MARGIN_R,
-                                     TC_MARGIN_T, TC_MARGIN_B);
+      platform_set_content_margins(TC_MARGIN_L, TC_MARGIN_R,
+                                   TC_MARGIN_T, TC_MARGIN_B);
+      tc_layout();
     }
 }
 
@@ -285,6 +298,7 @@ void touch_controls_reset(void)
   tc_side_right_down = false;
   tc_side_left_run = false;
   tc_side_right_run = false;
+  tc_side_walk_dir = 0;
 #ifdef USE_SDL2
   tc_side_left_finger = (SDL_FingerID)-1;
   tc_side_right_finger = (SDL_FingerID)-1;
@@ -777,12 +791,39 @@ tc_sides_clear_play(void)
 static void
 tc_sides_recompute(void)
 {
+  /* Preserve Up/Down holds (worldmap centre buttons); clear the rest. */
+  bool up_held = tc_btn[TC_UP].held;
+  bool up_finger = tc_btn[TC_UP].has_finger;
+  TcFingerId up_id = tc_btn[TC_UP].finger;
+  bool dn_held = tc_btn[TC_DOWN].held;
+  bool dn_finger = tc_btn[TC_DOWN].has_finger;
+  TcFingerId dn_id = tc_btn[TC_DOWN].finger;
+
   tc_sides_clear_play();
+
+  tc_btn[TC_UP].held = up_held;
+  tc_btn[TC_UP].has_finger = up_finger;
+  tc_btn[TC_UP].finger = up_id;
+  tc_btn[TC_DOWN].held = dn_held;
+  tc_btn[TC_DOWN].has_finger = dn_finger;
+  tc_btn[TC_DOWN].finger = dn_id;
+
   if (tc_side_left_down && tc_side_right_down)
     {
-      /* Chord: Jump; Run if either side is on its run strip. */
+      /* Chord: Jump while keeping the walk direction from before the
+         second thumb went down (so Tux does not stop moving). */
       tc_btn[TC_JUMP].held = true;
       tc_btn[TC_JUMP].has_finger = true;
+      if (tc_side_walk_dir < 0)
+        {
+          tc_btn[TC_LEFT].held = true;
+          tc_btn[TC_LEFT].has_finger = true;
+        }
+      else if (tc_side_walk_dir > 0)
+        {
+          tc_btn[TC_RIGHT].held = true;
+          tc_btn[TC_RIGHT].has_finger = true;
+        }
       if (tc_side_left_run || tc_side_right_run)
         {
           tc_btn[TC_ACTION].held = true;
@@ -791,6 +832,7 @@ tc_sides_recompute(void)
     }
   else if (tc_side_left_down)
     {
+      tc_side_walk_dir = -1;
       tc_btn[TC_LEFT].held = true;
       tc_btn[TC_LEFT].has_finger = true;
       if (tc_side_left_run)
@@ -801,6 +843,7 @@ tc_sides_recompute(void)
     }
   else if (tc_side_right_down)
     {
+      tc_side_walk_dir = 1;
       tc_btn[TC_RIGHT].held = true;
       tc_btn[TC_RIGHT].has_finger = true;
       if (tc_side_right_run)
@@ -808,6 +851,10 @@ tc_sides_recompute(void)
           tc_btn[TC_ACTION].held = true;
           tc_btn[TC_ACTION].has_finger = true;
         }
+    }
+  else
+    {
+      tc_side_walk_dir = 0;
     }
 }
 
@@ -886,6 +933,15 @@ tc_sides_event(const SDL_Event& event)
             tc_press(TC_MENU, event.tfinger.fingerId);
             return true;
           }
+        /* Centre Up/Down (worldmap) — before side strips. */
+        {
+          int hit = tc_hit_raw(wx, wy);
+          if (hit == TC_UP || hit == TC_DOWN)
+            {
+              tc_press(hit, event.tfinger.fingerId);
+              return true;
+            }
+        }
         /* Only consume presses that land on a side strip; centre passes
            through for menu / mouse clicks. */
         return tc_sides_assign(event.tfinger.fingerId, wx, wy, true);
@@ -900,6 +956,12 @@ tc_sides_event(const SDL_Event& event)
             tc_move_finger(event.tfinger.fingerId, wx, wy);
             return true;
           }
+        if ((tc_btn[TC_UP].has_finger && tc_btn[TC_UP].finger == event.tfinger.fingerId)
+            || (tc_btn[TC_DOWN].has_finger && tc_btn[TC_DOWN].finger == event.tfinger.fingerId))
+          {
+            tc_move_finger(event.tfinger.fingerId, wx, wy);
+            return true;
+          }
         if (event.tfinger.fingerId == tc_side_left_finger
             || event.tfinger.fingerId == tc_side_right_finger)
           return tc_sides_assign(event.tfinger.fingerId, wx, wy, false);
@@ -909,6 +971,12 @@ tc_sides_event(const SDL_Event& event)
       {
         if (tc_btn[TC_MENU].has_finger
             && tc_btn[TC_MENU].finger == event.tfinger.fingerId)
+          {
+            tc_release_finger(event.tfinger.fingerId);
+            return true;
+          }
+        if ((tc_btn[TC_UP].has_finger && tc_btn[TC_UP].finger == event.tfinger.fingerId)
+            || (tc_btn[TC_DOWN].has_finger && tc_btn[TC_DOWN].finger == event.tfinger.fingerId))
           {
             tc_release_finger(event.tfinger.fingerId);
             return true;
@@ -1210,61 +1278,6 @@ void touch_controls_draw(void)
 
   tc_ensure_layout();
 
-  /* Side panels: lower side strips only; centre free for menu clicks. */
-  if (tc_scheme == 1)
-    {
-      int ww = tc_layout_ww;
-      int half = tc_side_w / 2;
-      if (half < 1) half = 1;
-      int rx = ww - tc_side_w;
-      platform_overlay_begin();
-      /* Left outer (walk) / left inner (run) */
-      {
-        int a0 = (tc_side_left_down && !tc_side_left_run) ? 90 : 32;
-        int a1 = (tc_side_left_down && tc_side_left_run) ? 100 : 40;
-        platform_overlay_fillrect(0, tc_side_y, half, tc_side_h, 40, 80, 140, a0);
-        platform_overlay_fillrect(half, tc_side_y, tc_side_w - half, tc_side_h,
-                                  40, 120, 180, a1);
-      }
-      /* Right inner (run) / right outer (walk) */
-      {
-        int a0 = (tc_side_right_down && tc_side_right_run) ? 100 : 40;
-        int a1 = (tc_side_right_down && !tc_side_right_run) ? 90 : 32;
-        platform_overlay_fillrect(rx, tc_side_y, half, tc_side_h, 180, 100, 40, a0);
-        platform_overlay_fillrect(rx + half, tc_side_y, tc_side_w - half, tc_side_h,
-                                  140, 70, 40, a1);
-      }
-      /* Menu — always reachable at top-left */
-      {
-        int alpha = tc_btn[TC_MENU].held ? 230 : 160;
-        platform_overlay_fillrect(tc_btn[TC_MENU].x, tc_btn[TC_MENU].y,
-                                  tc_btn[TC_MENU].w, tc_btn[TC_MENU].h,
-                                  60, 60, 180, alpha);
-      }
-      /* Debug: Jump / Action engagement (top centre, permanent for now). */
-      {
-        bool jump = tc_btn[TC_JUMP].held || tc_btn[TC_BOTH].held
-                    || (tc_side_left_down && tc_side_right_down);
-        bool action = tc_btn[TC_ACTION].held || tc_btn[TC_BOTH].held
-                      || tc_sticky_run
-                      || (tc_side_left_run && tc_side_left_down)
-                      || (tc_side_right_run && tc_side_right_down);
-        int cx = ww / 2;
-        int rw = 18, rh = 10, gap = 6;
-        int x0 = cx - (2 * rw + gap) / 2;
-        int y0 = 8;
-        /* Left rect = Jump (green), right rect = Action (red). */
-        platform_overlay_fillrect(x0, y0, rw, rh,
-                                  40, jump ? 200 : 80, 40,
-                                  jump ? 220 : 90);
-        platform_overlay_fillrect(x0 + rw + gap, y0, rw, rh,
-                                  action ? 200 : 80, 40, 40,
-                                  action ? 220 : 90);
-      }
-      platform_overlay_end();
-      return;
-    }
-
   int ww = ST_SCREEN_W, wh = ST_SCREEN_H;
   platform_get_window_size(&ww, &wh);
 
@@ -1289,6 +1302,64 @@ void touch_controls_draw(void)
     platform_overlay_fillrect(lx + lw, ly, ww - (lx + lw), lh, ar, ag, ab, 255);
 
   tc_draw_bezel();
+
+  if (tc_scheme == 1)
+    {
+      int half = tc_side_w / 2;
+      if (half < 1) half = 1;
+      int rx = ww - tc_side_w;
+      /* Left outer (walk) / left inner (run) */
+      {
+        int a0 = (tc_side_left_down && !tc_side_left_run) ? 90 : 32;
+        int a1 = (tc_side_left_down && tc_side_left_run) ? 100 : 40;
+        platform_overlay_fillrect(0, tc_side_y, half, tc_side_h, 40, 80, 140, a0);
+        platform_overlay_fillrect(half, tc_side_y, tc_side_w - half, tc_side_h,
+                                  40, 120, 180, a1);
+      }
+      /* Right inner (run) / right outer (walk) */
+      {
+        int a0 = (tc_side_right_down && tc_side_right_run) ? 100 : 40;
+        int a1 = (tc_side_right_down && !tc_side_right_run) ? 90 : 32;
+        platform_overlay_fillrect(rx, tc_side_y, half, tc_side_h, 180, 100, 40, a0);
+        platform_overlay_fillrect(rx + half, tc_side_y, tc_side_w - half, tc_side_h,
+                                  140, 70, 40, a1);
+      }
+      /* Centre Up / Down (worldmap) */
+      {
+        int a = tc_btn[TC_UP].held ? 230 : 160;
+        platform_overlay_fillrect(tc_btn[TC_UP].x, tc_btn[TC_UP].y,
+                                  tc_btn[TC_UP].w, tc_btn[TC_UP].h,
+                                  90, 100, 120, a);
+        a = tc_btn[TC_DOWN].held ? 230 : 160;
+        platform_overlay_fillrect(tc_btn[TC_DOWN].x, tc_btn[TC_DOWN].y,
+                                  tc_btn[TC_DOWN].w, tc_btn[TC_DOWN].h,
+                                  90, 100, 120, a);
+      }
+      /* Menu */
+      {
+        int alpha = tc_btn[TC_MENU].held ? 230 : 160;
+        platform_overlay_fillrect(tc_btn[TC_MENU].x, tc_btn[TC_MENU].y,
+                                  tc_btn[TC_MENU].w, tc_btn[TC_MENU].h,
+                                  60, 60, 180, alpha);
+      }
+      /* Debug: Jump / Action (top centre). */
+      {
+        bool jump = tc_btn[TC_JUMP].held;
+        bool action = tc_btn[TC_ACTION].held || tc_sticky_run;
+        int cx = ww / 2;
+        int rw = 18, rh = 10, gap = 6;
+        int x0 = cx - (2 * rw + gap) / 2;
+        int y0 = 8;
+        platform_overlay_fillrect(x0, y0, rw, rh,
+                                  40, jump ? 200 : 80, 40,
+                                  jump ? 220 : 90);
+        platform_overlay_fillrect(x0 + rw + gap, y0, rw, rh,
+                                  action ? 200 : 80, 40, 40,
+                                  action ? 220 : 90);
+      }
+      platform_overlay_end();
+      return;
+    }
 
   for (int i = 0; i < TC_COUNT; ++i)
     {
@@ -1428,8 +1499,9 @@ bool touch_controls_process_event(SDL_Event& event, bool* want_escape)
         {
           menu->event(event);
 #ifdef USE_SDL2
-          /* Menu only handles mouse. Touch→mouse synthesis is off so that
-             gameplay multitouch works; translate FINGER* to mouse here. */
+          /* Menu only handles mouse. Touch→mouse is off for gameplay
+             multitouch; translate FINGER* here. On DOWN, send MOTION first
+             so active_item matches the tap (otherwise HIT uses a stale row). */
           if (event.type == SDL_FINGERDOWN
               || event.type == SDL_FINGERUP
               || event.type == SDL_FINGERMOTION)
@@ -1438,15 +1510,21 @@ bool touch_controls_process_event(SDL_Event& event, bool* want_escape)
               tc_event_to_window(event.tfinger.x, event.tfinger.y, &wx, &wy);
               SDL_Event syn;
               memset(&syn, 0, sizeof(syn));
-              if (event.type == SDL_FINGERMOTION)
+              if (event.type == SDL_FINGERMOTION
+                  || event.type == SDL_FINGERDOWN)
                 {
                   syn.type = SDL_MOUSEMOTION;
                   syn.motion.x = wx;
                   syn.motion.y = wy;
-                  syn.motion.state = SDL_BUTTON(SDL_BUTTON_LEFT);
+                  /* Hover-only: do not pretend the button is held, or a
+                     slight slide keeps selecting wrong rows mid-tap. */
+                  syn.motion.state = 0;
+                  menu->event(syn);
                 }
-              else
+              if (event.type == SDL_FINGERDOWN
+                  || event.type == SDL_FINGERUP)
                 {
+                  memset(&syn, 0, sizeof(syn));
                   syn.type = (event.type == SDL_FINGERDOWN)
                              ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
                   syn.button.button = SDL_BUTTON_LEFT;
@@ -1454,8 +1532,8 @@ bool touch_controls_process_event(SDL_Event& event, bool* want_escape)
                   syn.button.y = wy;
                   syn.button.state = (event.type == SDL_FINGERDOWN)
                                    ? SDL_PRESSED : SDL_RELEASED;
+                  menu->event(syn);
                 }
-              menu->event(syn);
             }
 #endif
         }

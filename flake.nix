@@ -31,7 +31,7 @@
     tinycmmc.inputs.nixpkgs.follows = "nixpkgs";
 
     # Official MinGW SDL2 devel packages (same pattern as pingus).
-    # Exposed under packages.x86_64-windows / i686-windows via eachWin32SystemWithPkgs.
+    # Exposed under packages.<linux-system>.SDL2-win64 / SDL2-win32 (and image).
     SDL2-win32.url = "github:grumnix/SDL2-win32";
     SDL2-win32.inputs.nixpkgs.follows = "nixpkgs";
 
@@ -78,7 +78,8 @@
   outputs = { self, nixpkgs, flake-utils, tinycmmc, SDL2-win32, SDL2_image-win32
             , sdl2-mixer-mingw-devel, SDL2_mixer-win32-x64, SDL2_mixer-win32-x86
             , sdl2-src, sdl2-image-src, sdl2-mixer-src, libxmp-src }:
-    flake-utils.lib.eachDefaultSystem (system:
+    # Linux only: nixpkgs has dropped x86_64-darwin; no Darwin targets here.
+    flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
         lib = nixpkgs.lib;
@@ -155,7 +156,8 @@
         };
 
         # ---- Windows cross (from Linux only, same idea as android/wasm) ----
-        # SDL2-win32 flakes expose packages under x86_64-windows / i686-windows.
+        # SDL2-win32 / SDL2_image-win32 flakes expose SDL2-win64|win32 (and image)
+        # under packages.<linux-system> (built via pkgsCross.mingw*).
         # Build with pkgsCross; stage .exe + DLLs + data/ into a flat output.
         # Official SDL2_mixer mingw devel → $out (like SDL2_image-win32 template).
         # winSystem: x86_64-windows | i686-windows → triplet for the archive layout.
@@ -186,8 +188,15 @@
 
         mkWinCross = { crossPkgs, winSystem, pname }:
           let
-            sdl2Win = SDL2-win32.packages.${winSystem}.default;
-            sdl2ImageWin = SDL2_image-win32.packages.${winSystem}.default;
+            # SDL2-win32 flake: packages.${system}.SDL2-win64 | SDL2-win32
+            sdl2Win =
+              if winSystem == "x86_64-windows" then SDL2-win32.packages.${system}.SDL2-win64
+              else if winSystem == "i686-windows" then SDL2-win32.packages.${system}.SDL2-win32
+              else throw "mkWinCross: unknown winSystem ${winSystem}";
+            sdl2ImageWin =
+              if winSystem == "x86_64-windows" then SDL2_image-win32.packages.${system}.SDL2_image-win64
+              else if winSystem == "i686-windows" then SDL2_image-win32.packages.${system}.SDL2_image-win32
+              else throw "mkWinCross: unknown winSystem ${winSystem}";
             sdl2MixerWin = mkSdl2MixerWin winSystem;
             game = crossPkgs.stdenv.mkDerivation {
               inherit pname version;

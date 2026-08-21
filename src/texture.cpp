@@ -504,8 +504,7 @@ int SurfaceImpl::resize(int w_, int h_)
   dest.y = 0;
   dest.w = w;
   dest.h = h;
-  int ret = SDL_SoftStretch(sdl_surface, NULL,
-                            sdl_surface, &dest);
+  int ret = st_stretch_blit(sdl_surface, NULL, sdl_surface, &dest);
   return ret;
 }
 
@@ -926,7 +925,9 @@ SurfaceSDL::draw_bg(Uint8 alpha, bool update)
     return ret;
     }
 
-  int ret = SDL_SoftStretch(sdl_surface, NULL, screen, &dest);
+  /* BlitScaled (via st_stretch_blit): SoftStretch needs matching formats;
+     RGB888 JPEG backgrounds vs ARGB8888 backbuffer would stay black. */
+  int ret = st_stretch_blit(sdl_surface, NULL, screen, &dest);
 
   if (update == UPDATE)
     SDL_UpdateRect(screen, dest.x, dest.y, dest.w, dest.h);
@@ -1006,8 +1007,15 @@ SurfaceSDL::draw_stretched(float x, float y, int sw, int sh, Uint8 alpha, bool u
                                   sdl_surface->format->Bmask,
                                   0);
 
-  SDL_BlitSurface(sdl_surface, NULL, sdl_surface_copy, NULL);
-  SDL_SoftStretch(sdl_surface_copy, NULL, sdl_surface_copy, &dest);
+  /* Scale into the temp surface, then blit to screen (formats may differ). */
+  {
+    SDL_Rect full;
+    full.x = 0;
+    full.y = 0;
+    full.w = sw;
+    full.h = sh;
+    st_stretch_blit(sdl_surface, NULL, sdl_surface_copy, &full);
+  }
 
   int ret = SDL_BlitSurface(sdl_surface_copy,NULL,screen,&dest);
   SDL_FreeSurface(sdl_surface_copy);

@@ -118,6 +118,22 @@ inline SDL_Surface* SDL_DisplayFormatAlpha(SDL_Surface* src)
   return SDL_ConvertSurfaceFormat(src, SDL_PIXELFORMAT_RGBA8888, 0);
 }
 
+/*
+ * Stretch blit for software path.
+ *
+ * SDL_SoftStretch requires identical pixel formats. Our SDL2 DisplayFormat
+ * shim produces RGB888 while the software backbuffer is ARGB8888, so
+ * SoftStretch silently fails and full-screen backgrounds (title, credits)
+ * stay black. SDL_BlitScaled converts formats.
+ */
+inline int st_stretch_blit(SDL_Surface* src, const SDL_Rect* srcrect,
+                           SDL_Surface* dst, SDL_Rect* dstrect)
+{
+  if (!src || !dst)
+    return -1;
+  return SDL_BlitScaled(src, srcrect, dst, dstrect);
+}
+
 /* SDL_SetAlpha removed — map onto alpha mod + blend mode. */
 inline int SDL_SetAlpha(SDL_Surface* surface, Uint32 flag, Uint8 alpha)
 {
@@ -198,6 +214,15 @@ bool st_is_escape_event(const SDL_Event& event);
 inline int st_set_color_key(SDL_Surface* surface, Uint32 flag, Uint32 key)
 {
   return SDL_SetColorKey(surface, flag, key);
+}
+
+/* SDL1 SoftStretch equivalent of the SDL2 BlitScaled helper above. */
+inline int st_stretch_blit(SDL_Surface* src, const SDL_Rect* srcrect,
+                           SDL_Surface* dst, SDL_Rect* dstrect)
+{
+  if (!src || !dst)
+    return -1;
+  return SDL_SoftStretch(src, (SDL_Rect*)srcrect, dst, dstrect);
 }
 
 #endif /* USE_SDL2 */

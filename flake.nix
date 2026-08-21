@@ -73,11 +73,14 @@
       url = "https://github.com/libxmp/libxmp/releases/download/libxmp-4.6.0/libxmp-4.6.0.tar.gz";
       flake = false;
     };
+
+    arkosSysrootSrc.url = "github:grumnix/arkos-sysroot";
+    arkosSysrootSrc.flake = false;
   };
 
   outputs = { self, nixpkgs, flake-utils, tinycmmc, SDL2-win32, SDL2_image-win32
             , sdl2-mixer-mingw-devel, SDL2_mixer-win32-x64, SDL2_mixer-win32-x86
-            , sdl2-src, sdl2-image-src, sdl2-mixer-src, libxmp-src }:
+            , sdl2-src, sdl2-image-src, sdl2-mixer-src, libxmp-src, arkosSysrootSrc }:
     # Linux only: nixpkgs has dropped x86_64-darwin; no Darwin targets here.
     flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (system:
       let
@@ -288,6 +291,7 @@
             };
             r36s = import ./nix/r36s.nix {
               inherit (pkgs) lib stdenv stdenvNoCC fetchurl cmake pkg-config writeShellScript zip;
+              inherit arkosSysrootSrc;
               pkgsCross = pkgs.pkgsCross;
             };
             # Build once; packages and PortMaster packaging both consume this.

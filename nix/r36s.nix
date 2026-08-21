@@ -18,15 +18,10 @@
 , pkgsCross
 , writeShellScript
 , zip
+, arkosSysrootSrc
 }:
 
 let
-  arkosSysrootSrc = fetchurl {
-    name = "arkos-sysroot-minimal.tar.xz";
-    url = "https://github.com/grumnix/arkos-sysroot/raw/b5188eb0cbcd3664e75b7a38799a23d58df9b147/arkos-sysroot-minimal.tar.xz";
-    hash = "sha256-lZ8gvKUKT9+15/EA9AQ7F/eg1aE5jJSE+kPl1PFxHx4=";
-  };
-
   # Allow hash to be overridden by the user who already fetched the tarball;
   # if the placeholder remains, Nix will print the expected hash.
   khrplatformH = ../mk/r36s/include/KHR/khrplatform.h;

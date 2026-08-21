@@ -526,10 +526,11 @@ EOF_LAUNCH
         chmod +x "$root/${scriptName}"
 
         # port.json (PortMaster catalog / autoinstall metadata)
+        # "name" should match the autoinstall zip basename (includes version).
         cat > "$root/port.json" << EOF_JSON
 {
   "version": 2,
-  "name": "supertux-milestone1.zip",
+  "name": "supertux-milestone1-${version}.zip",
   "items": [
     "${scriptName}",
     "${portDirName}"
@@ -617,7 +618,8 @@ EOF_README
     portMasterPkg
   , version
   , pname ? "supertux-milestone1-r36s-portmaster-zip"
-  , zipName ? "supertux-milestone1.zip"
+  # Include version so result/ is distinguishable across builds (like win32 zips).
+  , zipName ? "supertux-milestone1-${version}.zip"
   }:
     stdenvNoCC.mkDerivation {
       inherit pname version;

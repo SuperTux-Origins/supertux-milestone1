@@ -351,7 +351,7 @@
               supertux-milestone1-r36s-portmaster = supertuxMilestone1R36sPortMaster;
               # Single zip for PortMaster autoinstall:
               #   nix build .#supertux-milestone1-r36s-portmaster-zip
-              #   → result/supertux-milestone1.zip → ports/PortMaster/autoinstall/
+              #   → result/supertux-milestone1-<version>.zip → ports/PortMaster/autoinstall/
               supertux-milestone1-r36s-portmaster-zip = r36s.mkSuperTuxR36sPortMasterZip {
                 portMasterPkg = supertuxMilestone1R36sPortMaster;
                 inherit version;

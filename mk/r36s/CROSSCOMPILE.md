@@ -129,7 +129,7 @@ nix build .#supertux-milestone1-r36s-portmaster
 
 # PortMaster autoinstall zip:
 nix build .#supertux-milestone1-r36s-portmaster-zip
-# → result/supertux-milestone1.zip  →  ports/PortMaster/autoinstall/
+# → result/supertux-milestone1-<version>.zip  →  ports/PortMaster/autoinstall/
 ```
 
 The binary is linked against the **ArkOS sysroot** (not modern nixpkgs glibc), so it runs on stock ArkOS when device SDL2/GLES are present.
@@ -178,7 +178,7 @@ cp -a result/"SuperTux Milestone 1.sh" result/supertux-milestone1 /roms/ports/
 
 # Or autoinstall zip:
 nix build .#supertux-milestone1-r36s-portmaster-zip
-# copy result/supertux-milestone1.zip → ports/PortMaster/autoinstall/
+# copy result/supertux-milestone1-<version>.zip → ports/PortMaster/autoinstall/
 ```
 
 Manual layout:

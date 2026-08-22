@@ -389,7 +389,7 @@ let
   , title ? "SuperTux Milestone 1"
   , scriptName ? "SuperTux Milestone 1.sh"
   , portDirName ? "supertux-milestone1"
-  , screenshotSrc ? ../supertux-milestone1.png
+  , screenshotSrc ? ../mk/r36s/portmaster/screenshot.png
   , portMasterSrc ? ../mk/r36s/portmaster
   }:
     assert builtins.pathExists screenshotSrc;

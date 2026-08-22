@@ -322,7 +322,7 @@
               r36sPkg = supertuxMilestone1R36s;
               inherit version;
               pname = "supertux-milestone1-r36s-portmaster";
-              screenshotSrc = ./supertux-milestone1.png;
+              screenshotSrc = ./mk/r36s/portmaster/screenshot.png;
             };
             android = import ./nix/android.nix {              pkgs = androidPkgs;
               sdlSrc = sdl2-src;

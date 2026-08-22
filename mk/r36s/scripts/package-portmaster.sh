@@ -6,7 +6,7 @@
 #   R36S_PKG=/path/to/r36s-prefix \
 #   OUT=/path/to/out \
 #   VERSION=0.1.5-dev+gabcdef \
-#   SCREENSHOT_SRC=/path/to/supertux-milestone1.png \
+#   SCREENSHOT_SRC=/path/to/mk/r36s/portmaster/screenshot.png \
 #   PORTMASTER_SRC=/path/to/mk/r36s/portmaster \
 #   ./package-portmaster.sh
 #

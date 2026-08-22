@@ -35,6 +35,7 @@ BIN="$R36S_PKG/bin/supertux-milestone1"
 DATA_SRC="$R36S_PKG/share/supertux-milestone1"
 LAUNCHER_SRC="$PORTMASTER_SRC/$SCRIPT_NAME"
 PORT_JSON_IN="$PORTMASTER_SRC/port.json.in"
+GAMEINFO_IN="$PORTMASTER_SRC/gameinfo.xml.in"
 
 if [ ! -x "$BIN" ] && [ ! -f "$BIN" ]; then
   echo "error: binary not found: $BIN" >&2
@@ -60,6 +61,10 @@ if [ ! -f "$PORT_JSON_IN" ]; then
   echo "error: port.json template not found: $PORT_JSON_IN" >&2
   exit 1
 fi
+if [ ! -f "$GAMEINFO_IN" ]; then
+  echo "error: gameinfo.xml template not found: $GAMEINFO_IN" >&2
+  exit 1
+fi
 
 root="$OUT"
 gamedir="$root/$PORT_DIR_NAME"
@@ -82,10 +87,18 @@ cp -f "$SCREENSHOT_SRC" "$gamedir/cover.png"
 cp -f "$PORTMASTER_SRC/licenses/README.txt" "$gamedir/licenses/README.txt"
 cp -f "$LAUNCHER_SRC" "$root/$SCRIPT_NAME"
 chmod +x "$root/$SCRIPT_NAME"
-cp -f "$PORTMASTER_SRC/gameinfo.xml" "$root/gameinfo.xml"
 cp -f "$PORTMASTER_SRC/README.md" "$root/README.md"
 
-# port.json: substitute version only
-sed -e "s|@VERSION@|${VERSION}|g" "$PORT_JSON_IN" > "$root/port.json"
+# Templates: substitute version / launcher / port dir / title
+TITLE="${TITLE:-SuperTux Milestone 1}"
+subst() {
+  sed -e "s|@VERSION@|${VERSION}|g" \
+      -e "s|@SCRIPT_NAME@|${SCRIPT_NAME}|g" \
+      -e "s|@PORT_DIR_NAME@|${PORT_DIR_NAME}|g" \
+      -e "s|@TITLE@|${TITLE}|g" \
+      "$1" > "$2"
+}
+subst "$PORT_JSON_IN" "$root/port.json"
+subst "$GAMEINFO_IN" "$root/gameinfo.xml"
 
 echo "==> PortMaster tree ready under $OUT"

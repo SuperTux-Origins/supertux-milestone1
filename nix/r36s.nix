@@ -386,6 +386,7 @@ let
     r36sPkg
   , version
   , pname ? "supertux-milestone1-r36s-portmaster"
+  , title ? "SuperTux Milestone 1"
   , scriptName ? "SuperTux Milestone 1.sh"
   , portDirName ? "supertux-milestone1"
   , screenshotSrc ? ../supertux-milestone1.png
@@ -412,6 +413,7 @@ let
         export PORTMASTER_SRC="${portMasterSrc}"
         export PORT_DIR_NAME="${portDirName}"
         export SCRIPT_NAME="${scriptName}"
+        export TITLE="${title}"
         ${../mk/r36s/scripts/package-portmaster.sh}
       '';
 

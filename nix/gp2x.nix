@@ -106,7 +106,7 @@ EOF
     '';
     meta = {
       description = "Open2x apps toolchain + libpack (GP2X SDL 1.2)";
-      license = lib.licenses.gpl2Plus;
+      license = lib.licenses.gpl3Plus;
       platforms = lib.platforms.linux;
     };
   };
@@ -169,7 +169,7 @@ int main(){return 0;}' > /tmp/t.cpp
     '';
     meta = {
       description = "GPH SDK 10.02 toolchain + DGE SDL 1.2 (GP2X Wiz)";
-      license = lib.licenses.gpl2Plus;
+      license = lib.licenses.gpl3Plus;
       platforms = lib.platforms.linux;
     };
   };
@@ -250,7 +250,7 @@ EOF
 
       meta = with lib; {
         description = "SuperTux Milestone 1 (${readmeTitle})";
-        license = licenses.gpl2Plus;
+        license = licenses.gpl3Plus;
         platforms = platforms.linux;
         hydraPlatforms = [];
       };

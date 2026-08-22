@@ -139,7 +139,7 @@
             '';
             meta = with lib; {
               description = "SuperTux Milestone 1";
-              license = licenses.gpl2Plus;
+              license = licenses.gpl3Plus;
               platforms = platforms.linux;
               mainProgram = "supertux-milestone1";
             };
@@ -180,12 +180,22 @@
             dontBuild = true;
             installPhase = ''
               mkdir $out
-              find . -print
               cp -vr ${triplet}/. $out/
-              substituteInPlace $out/lib/pkgconfig/SDL2_mixer.pc \
-                --replace "prefix=/tmp/tardir/SDL2_mixer-2.8.1/build-mingw/install-${triplet}" \
-                          "prefix=$out"
-               cp -v ${if winSystem == "x86_64-windows" then SDL2_mixer-win32-x64 else SDL2_mixer-win32-x86}/optional/libxmp.dll $out/
+              # Rewrite any baked-in prefix= line (upstream path varies by archive).
+              if [ ! -f $out/lib/pkgconfig/SDL2_mixer.pc ]; then
+                echo "error: SDL2_mixer.pc missing after install" >&2
+                exit 1
+              fi
+              sed -i -E "s|^prefix=.*|prefix=$out|" $out/lib/pkgconfig/SDL2_mixer.pc
+              grep -q "^prefix=$out" $out/lib/pkgconfig/SDL2_mixer.pc \
+                || { echo "error: failed to rewrite SDL2_mixer.pc prefix" >&2; exit 1; }
+              # Optional MOD codec next to the prefix (runtime, not always linked).
+              xmp="${if winSystem == "x86_64-windows" then SDL2_mixer-win32-x64 else SDL2_mixer-win32-x86}/optional/libxmp.dll"
+              if [ -f "$xmp" ]; then
+                cp -v "$xmp" $out/
+              else
+                echo "warning: optional libxmp.dll not found at $xmp" >&2
+              fi
             '';
           };
 
@@ -223,17 +233,29 @@
               buildInputs = [ sdl2Win sdl2ImageWin sdl2MixerWin crossPkgs.zlib ];
               postFixup = ''
                 mkdir -p $out/bin/
+                shopt -s nullglob
                 find ${crossPkgs.windows.mcfgthreads} -iname "*.dll" -exec ln -sfv {} $out/bin/ \;
                 find ${crossPkgs.stdenv.cc.cc} -iname "*.dll" -exec ln -sfv {} $out/bin/ \;
-                ln -sfv ${sdl2Win}/bin/*.dll $out/bin/
-                ln -sfv ${sdl2ImageWin}/bin/*.dll $out/bin/
-                ln -sfv ${sdl2MixerWin}/bin/*.dll $out/bin/ || true
-                # Optional codec DLLs shipped next to SDL2_mixer.dll in some archives.
-                find ${sdl2MixerWin} -iname "*.dll" -exec ln -sfv {} $out/bin/ \; || true
+                sdl2=( ${sdl2Win}/bin/*.dll )
+                img=( ${sdl2ImageWin}/bin/*.dll )
+                mix=( ${sdl2MixerWin}/bin/*.dll )
+                if [ ''${#sdl2[@]} -eq 0 ] || [ ''${#img[@]} -eq 0 ]; then
+                  echo "error: SDL2 or SDL2_image DLLs missing" >&2
+                  exit 1
+                fi
+                ln -sfv "''${sdl2[@]}" $out/bin/
+                ln -sfv "''${img[@]}" $out/bin/
+                if [ ''${#mix[@]} -eq 0 ]; then
+                  echo "error: SDL2_mixer DLLs missing under ${sdl2MixerWin}/bin" >&2
+                  exit 1
+                fi
+                ln -sfv "''${mix[@]}" $out/bin/
+                # Optional codecs (e.g. libxmp) elsewhere in the mixer prefix.
+                find ${sdl2MixerWin} -iname "*.dll" ! -path "*/bin/*" -exec ln -sfv {} $out/bin/ \; || true
               '';
               meta = with lib; {
                 description = "SuperTux Milestone 1 (${pname})";
-                license = licenses.gpl2Plus;
+                license = licenses.gpl3Plus;
                 platforms = platforms.windows;
                 mainProgram = "supertux-milestone1";
               };
@@ -318,7 +340,9 @@
               libxmpSrc = libxmp-src;
               sdlVersion = "2.30.3";
             };
-            wasmDataDir = if builtins.pathExists ./data then ./data else null;
+            wasmDataDir =
+              if builtins.pathExists ./data then ./data
+              else throw "data/ missing — required for wasm package (incomplete checkout)";
             gitDate =
               if self ? lastModifiedDate then builtins.substring 0 8 self.lastModifiedDate
               else "00000000";

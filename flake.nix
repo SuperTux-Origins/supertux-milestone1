@@ -241,13 +241,9 @@
           in
           # Flat redistributable: .exe + DLLs + data/ at the root (pingus-style).
           pkgs.runCommand pname { } ''
-            mkdir -p $out/data
-            cp -vr ${game}/bin/supertux-milestone1.exe $out/ 2>/dev/null \
-              || cp -vr ${game}/bin/*.exe $out/
-            cp -vLr ${game}/bin/*.dll $out/ 2>/dev/null || true
-            if [ -d ${game}/share/supertux-milestone1 ]; then
-              cp -vr ${game}/share/supertux-milestone1/. $out/data/
-            fi
+            export GAME_PREFIX="${game}"
+            export OUT="$out"
+            bash ${./mk/win32/scripts/package-flat.sh}
           '';
 
         # Only define cross packages on Linux build hosts.
@@ -461,43 +457,27 @@
 
         # Wine runner (helloworld-fireos nix/windows.nix mkRunApp pattern).
         # wineWow64Packages (Wine 10+): single `wine` binary; temp WINEPREFIX each run.
+        # Wine runner — logic in mk/win32/scripts/run-wine.sh
         mkWineApp = pkg: name: description: {
           type = "app";
           program = toString (pkgs.writeShellScript name ''
-            set -euo pipefail
-            export WINEPREFIX=$(mktemp -d)
-            export WINEARCH=win64
-            export WINEDLLOVERRIDES="mscoree,mshtml="
-            # Prefer colocated SDL2.dll over Wine's built-in.
-            export WINEDLLOVERRIDES="SDL2=n,$WINEDLLOVERRIDES"
-            trap 'rm -rf "$WINEPREFIX"' EXIT
-            ${pkgs.wineWow64Packages.stable}/bin/wineboot --init >/dev/null 2>&1 || true
-            cd ${pkg}
-            exe=
-            for c in supertux-milestone1.exe *.exe; do
-              if [ -f "$c" ]; then exe="$c"; break; fi
-            done
-            if [ -z "$exe" ]; then
-              echo "error: no .exe found in ${pkg}" >&2
-              exit 1
-            fi
-            exec ${pkgs.wineWow64Packages.stable}/bin/wine "./$exe" "$@"
+            export PKG=${pkg}
+            export WINE=${pkgs.wineWow64Packages.stable}/bin/wine
+            export PATH=${pkgs.wineWow64Packages.stable}/bin:$PATH
+            exec bash ${./mk/win32/scripts/run-wine.sh} "$@"
           '');
           meta.description = description;
         };
         # archTag is the Windows target label (e.g. win32-x64), not the build system.
-        mkWin32Zip = pkg: name: archTag: pkgs.runCommand "${name}-${archTag}-zip" {} ''
-            mkdir -p $out
-            WORKDIR=$(mktemp -d)
-
-            cp --no-preserve mode,ownership --verbose --recursive \
-              ${pkg}/. "$WORKDIR"
-
-            cd "$WORKDIR"
-            ${pkgs.zip}/bin/zip \
-              -r \
-              $out/${name}-${version}-${archTag}.zip \
-              .
+        mkWin32Zip = pkg: name: archTag: pkgs.runCommand "${name}-${archTag}-zip" {
+            nativeBuildInputs = [ pkgs.zip ];
+          } ''
+            export PKG="${pkg}"
+            export OUT="$out"
+            export NAME="${name}"
+            export VERSION="${version}"
+            export ARCH_TAG="${archTag}"
+            bash ${./mk/win32/scripts/zip-redistributable.sh}
           '';
 
 

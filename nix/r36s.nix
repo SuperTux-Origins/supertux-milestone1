@@ -369,7 +369,7 @@ let
         chmod -R u+w $out/share/supertux-milestone1
         # README + simple launcher are real files under mk/r36s/.
         PREFIX="$out" MK_R36S="${../mk/r36s}" \
-          ${../mk/r36s/scripts/package-r36s-share.sh}
+          bash ${../mk/r36s/scripts/package-r36s-share.sh}
       '';
 
       meta = with lib; {
@@ -414,7 +414,7 @@ let
         export PORT_DIR_NAME="${portDirName}"
         export SCRIPT_NAME="${scriptName}"
         export TITLE="${title}"
-        ${../mk/r36s/scripts/package-portmaster.sh}
+        bash ${../mk/r36s/scripts/package-portmaster.sh}
       '';
 
       meta = with lib; {
@@ -445,7 +445,7 @@ let
         export PORTMASTER_TREE="${portMasterPkg}"
         export OUT="$out"
         export VERSION="${version}"
-        ${../mk/r36s/scripts/zip-portmaster.sh}
+        bash ${../mk/r36s/scripts/zip-portmaster.sh}
       '';
 
       meta = with lib; {

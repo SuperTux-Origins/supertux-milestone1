@@ -1,0 +1,9 @@
+prefix=@PREFIX@
+libdir=${prefix}/lib
+includedir=${prefix}/include
+Name: SDL2_image
+Description: SDL2_image (wasm static)
+Version: @VERSION@
+Libs: -L${libdir} -lSDL2_image
+Cflags: -I${includedir} -I${includedir}/SDL2
+Requires: sdl2

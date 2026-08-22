@@ -1,3 +1,11 @@
+# WebAssembly / Emscripten library and app packaging.
+#
+# Build steps live in mk/wasm/scripts/*.sh; pkg-config stubs in
+# mk/wasm/pkgconfig/*.pc.in. This module only wires sources and env vars.
+#
+# Usage (from flake):
+#   wasm = import ./nix/wasm.nix { inherit pkgs sdlSrc …; };
+#   wasm.mkApp { … }
 { pkgs
 , sdlSrc
 , sdlVersion
@@ -8,18 +16,9 @@
 
 let
   lib = pkgs.lib;
-
-  # Shared install helper bits for a single-component prefix under $PWD/prefix.
-  installPrefixPhase = ''
-    runHook preInstall
-    mkdir -p $out
-    if [ -d prefix ]; then
-      cp -a prefix/. $out/
-    else
-      mkdir -p $out/lib $out/include
-    fi
-    runHook postInstall
-  '';
+  pcDir = ../mk/wasm/pkgconfig;
+  writePc = ../mk/wasm/scripts/write-pc.sh;
+  installTree = ../mk/wasm/scripts/install-prefix-tree.sh;
 
   # --- SDL2 only -----------------------------------------------------------
   sdl2WasmLibs = pkgs.stdenv.mkDerivation {
@@ -39,26 +38,21 @@ let
     '';
     installPhase = ''
       runHook preInstall
-      mkdir -p $out
-      if [ -d prefix ]; then
-        cp -a prefix/. $out/
-      else
-        mkdir -p $out/lib $out/include
-        find . -name 'libSDL2.a' -exec cp {} $out/lib/ \;
-        if [ -d SDL2-src/include ]; then cp -a SDL2-src/include/. $out/include/; fi
+      export OUT="$out"
+      export REQUIRE_LIBS="libSDL2.a"
+      bash ${installTree}
+      if [ ! -f "$out/lib/libSDL2.a" ] && [ -d SDL2-src/include ]; then
+        mkdir -p "$out/include"
+        cp -a SDL2-src/include/. "$out/include/"
       fi
-      mkdir -p $out/lib/pkgconfig
-      cat > $out/lib/pkgconfig/sdl2.pc <<EOF
-prefix=$out
-exec_prefix=\''${prefix}
-libdir=\''${prefix}/lib
-includedir=\''${prefix}/include
-Name: sdl2
-Description: SDL2 (wasm static)
-Version: ${sdlVersion}
-Libs: -L\''${libdir} -lSDL2
-Cflags: -I\''${includedir} -I\''${includedir}/SDL2
-EOF
+      if [ ! -f "$out/lib/libSDL2.a" ]; then
+        echo "error: libSDL2.a missing after wasm SDL2 build" >&2
+        exit 1
+      fi
+      OUT="$out" VERSION="${sdlVersion}" \
+        TEMPLATE="${pcDir}/sdl2.pc.in" \
+        DEST="$out/lib/pkgconfig/sdl2.pc" \
+        bash ${writePc}
       runHook postInstall
     '';
   };
@@ -82,29 +76,19 @@ EOF
       '';
       installPhase = ''
         runHook preInstall
-        mkdir -p $out/lib $out/include $out/lib/pkgconfig
-        if [ -d prefix ]; then
-          # Prefer only image artifacts if present; still copy tree for cmake configs.
-          cp -a prefix/. $out/
-          # Drop SDL2 core copies if the script staged any (should not with SDL_PREFIX).
-          rm -f $out/lib/libSDL2.a $out/lib/libSDL2main.a 2>/dev/null || true
+        export OUT="$out"
+        export REQUIRE_LIBS="libSDL2_image.a"
+        bash ${installTree}
+        # Image prefix may have copied SDL2; keep only image artifacts.
+        rm -f "$out/lib/libSDL2.a" "$out/lib/libSDL2main.a" 2>/dev/null || true
+        if [ ! -f "$out/lib/libSDL2_image.a" ]; then
+          echo "error: libSDL2_image.a missing after wasm SDL2_image build" >&2
+          exit 1
         fi
-        if [ ! -f $out/lib/libSDL2_image.a ]; then
-          find . -name 'libSDL2_image.a' -exec cp {} $out/lib/ \; || true
-        fi
-        if [ -f $out/lib/libSDL2_image.a ]; then
-          cat > $out/lib/pkgconfig/SDL2_image.pc <<EOF
-prefix=$out
-libdir=\''${prefix}/lib
-includedir=\''${prefix}/include
-Name: SDL2_image
-Description: SDL2_image (wasm static)
-Version: 2.8.2
-Requires: sdl2
-Libs: -L\''${libdir} -lSDL2_image
-Cflags: -I\''${includedir}
-EOF
-        fi
+        OUT="$out" VERSION="2.8.2" \
+          TEMPLATE="${pcDir}/SDL2_image.pc.in" \
+          DEST="$out/lib/pkgconfig/SDL2_image.pc" \
+          bash ${writePc}
         runHook postInstall
       '';
     };
@@ -130,42 +114,32 @@ EOF
       '';
       installPhase = ''
         runHook preInstall
-        mkdir -p $out/lib $out/include $out/lib/pkgconfig
-        if [ -d prefix ]; then
-          cp -a prefix/. $out/
-          rm -f $out/lib/libSDL2.a $out/lib/libSDL2main.a 2>/dev/null || true
+        export OUT="$out"
+        export REQUIRE_LIBS="libSDL2_mixer.a"
+        bash ${installTree}
+        rm -f "$out/lib/libSDL2.a" "$out/lib/libSDL2main.a" 2>/dev/null || true
+        if [ ! -f "$out/lib/libSDL2_mixer.a" ]; then
+          echo "error: libSDL2_mixer.a missing after wasm SDL2_mixer build" >&2
+          exit 1
         fi
-        for lib in libSDL2_mixer.a libxmp.a; do
-          if [ ! -f $out/lib/$lib ]; then
-            find . -name "$lib" -exec cp {} $out/lib/ \; || true
+        # libxmp is optional (MOD path); pull it in if the mixer build produced it.
+        if [ ! -f "$out/lib/libxmp.a" ]; then
+          found=$(find . -name 'libxmp.a' -type f 2>/dev/null | head -1 || true)
+          if [ -n "$found" ]; then
+            cp -f "$found" "$out/lib/libxmp.a"
           fi
-        done
-        if [ -f $out/lib/libSDL2_mixer.a ]; then
-          xmp_libs=""
-          if [ -f $out/lib/libxmp.a ]; then xmp_libs=" -lxmp"; fi
-          cat > $out/lib/pkgconfig/SDL2_mixer.pc <<EOF
-prefix=$out
-libdir=\''${prefix}/lib
-includedir=\''${prefix}/include
-Name: SDL2_mixer
-Description: SDL2_mixer (wasm static)
-Version: 2.8.0
-Requires: sdl2
-Libs: -L\''${libdir} -lSDL2_mixer$xmp_libs
-Cflags: -I\''${includedir}
-EOF
         fi
-        if [ -f $out/lib/libxmp.a ]; then
-          cat > $out/lib/pkgconfig/libxmp.pc <<EOF
-prefix=$out
-libdir=\''${prefix}/lib
-includedir=\''${prefix}/include
-Name: libxmp
-Description: libxmp (wasm static)
-Version: 4.6.0
-Libs: -L\''${libdir} -lxmp
-Cflags: -I\''${includedir}
-EOF
+        OUT="$out" VERSION="2.8.0" \
+          TEMPLATE="${pcDir}/SDL2_mixer.pc.in" \
+          DEST="$out/lib/pkgconfig/SDL2_mixer.pc" \
+          bash ${writePc}
+        if [ -f "$out/lib/libxmp.a" ]; then
+          # Link xmp when present (template has -lSDL2_mixer only).
+          sed -i 's|-lSDL2_mixer|-lSDL2_mixer -lxmp|' "$out/lib/pkgconfig/SDL2_mixer.pc"
+          OUT="$out" VERSION="4.6.0" \
+            TEMPLATE="${pcDir}/libxmp.pc.in" \
+            DEST="$out/lib/pkgconfig/libxmp.pc" \
+            bash ${writePc}
         fi
         runHook postInstall
       '';
@@ -201,26 +175,17 @@ EOF
 
     installPhase = ''
       runHook preInstall
-      mkdir -p $out
-      if [ -d prefix ]; then
-        cp -a prefix/. $out/
-      else
-        echo "error: build-wasm-zlib.sh did not produce prefix/" >&2
+      export OUT="$out"
+      export REQUIRE_LIBS="libz.a"
+      bash ${installTree}
+      if [ ! -f "$out/lib/libz.a" ]; then
+        echo "error: libz.a missing after wasm zlib build" >&2
         exit 1
       fi
-      # Optional pkg-config for completeness.
-      mkdir -p $out/lib/pkgconfig
-      cat > $out/lib/pkgconfig/zlib.pc <<EOF
-prefix=$out
-exec_prefix=\''${prefix}
-libdir=\''${prefix}/lib
-includedir=\''${prefix}/include
-Name: zlib
-Description: zlib (wasm static)
-Version: ${pkgs.zlib.version}
-Libs: -L\''${libdir} -lz
-Cflags: -I\''${includedir}
-EOF
+      OUT="$out" VERSION="${pkgs.zlib.version}" \
+        TEMPLATE="${pcDir}/zlib.pc.in" \
+        DEST="$out/lib/pkgconfig/zlib.pc" \
+        bash ${writePc}
       runHook postInstall
     '';
 
@@ -231,31 +196,20 @@ EOF
     };
   };
 
-
-  # HTML shell: template under mk/wasm/shell.html (@versionFull@ @gitRev@ @sourceUrl@ @revUrl@).
-  mkWasmShell = { versionFull, gitRev, sourceUrl }:
-    let
-      revUrl =
-        if gitRev == "dirty" || gitRev == "" then sourceUrl
-        else "${sourceUrl}/tree/${gitRev}";
-    in
-    pkgs.replaceVars ../mk/wasm/shell.html {
-      inherit versionFull gitRev sourceUrl revUrl;
-    };
-
   mkApp = {
-    appName
-  , srcDir
+    srcDir
+  , appName
+  , versionFull
   , dataDir ? null
   , enableSound ? false
   , enableGles2 ? true
-  , enableAsyncify ? false   # main path uses app_loop; set true if residual waits freeze
-  , versionFull ? "0.1.5-dev"
-  , gitRev ? "dirty"
-  , sourceUrl ? "https://github.com/SuperTux-Origins/supertux-milestone1"
+  , enableAsyncify ? false
+  , gitRev ? ""
+  , sourceUrl ? ""
+  , shell ? ../mk/wasm/shell.html
   }:
     let
-      shell = mkWasmShell { inherit versionFull gitRev sourceUrl; };
+      _ = { inherit gitRev sourceUrl; };
     in
     pkgs.stdenv.mkDerivation {
       pname = "${appName}-wasm";
@@ -284,7 +238,6 @@ EOF
 
       buildPhase = ''
         runHook preBuild
-        # Emscripten + pkg-config stubs for our static libs.
         export EM_PKG_CONFIG_PATH="${sdlWasmLibs}/lib/pkgconfig"
         export PKG_CONFIG_PATH="${sdlWasmLibs}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
         bash ${../mk/wasm/scripts/build-app.sh}
@@ -292,14 +245,19 @@ EOF
       '';
 
       installPhase = ''
+        set -euo pipefail
         mkdir -p $out
         for f in ${appName}.html ${appName}.js ${appName}.wasm ${appName}.data; do
           if [ -f "$f" ]; then cp "$f" $out/; fi
         done
-        # Fallback: whatever emscripten left in build/
         if [ ! -f $out/${appName}.html ]; then
           find build -maxdepth 1 -type f \( -name '*.html' -o -name '*.js' -o -name '*.wasm' -o -name '*.data' \) \
             -exec cp {} $out/ \; || true
+        fi
+        if [ ! -f $out/${appName}.html ]; then
+          echo "error: wasm app HTML missing ($out/${appName}.html)" >&2
+          ls -la . build 2>/dev/null || true
+          exit 1
         fi
         ls -la $out
       '';

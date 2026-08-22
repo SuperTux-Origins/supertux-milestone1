@@ -221,6 +221,35 @@ PortMaster — many ArkOS sessions only inject the mapping through PortMaster’
 
 ---
 
+## Packaging scripts (Nix + plain shell)
+
+PortMaster / share packaging is **not** embedded as heredocs in `nix/r36s.nix`.
+
+| Path | Role |
+|------|------|
+| `mk/r36s/scripts/package-r36s-share.sh` | README + simple launcher into `share/supertux-milestone1/` |
+| `mk/r36s/scripts/package-portmaster.sh` | PortMaster tree under `OUT/` |
+| `mk/r36s/scripts/zip-portmaster.sh` | Versioned autoinstall zip |
+| `mk/r36s/portmaster/` | Launcher, `port.json.in`, `gameinfo.xml`, README, licenses |
+| `mk/r36s/README-R36S.txt`, `supertux-milestone1.sh` | Non-PortMaster share extras |
+
+`SCREENSHOT_SRC` (flake: `./supertux-milestone1.png`) is **required** — missing
+file fails the build (no 1×1 PNG placeholder).
+
+Example outside Nix (after a sysroot-linked install prefix exists):
+
+```bash
+export R36S_PKG=/path/to/r36s-prefix
+export OUT=/tmp/portmaster-out
+export VERSION=0.1.5-dev+gabcdef
+export SCREENSHOT_SRC=./supertux-milestone1.png
+export PORTMASTER_SRC=./mk/r36s/portmaster
+./mk/r36s/scripts/package-portmaster.sh
+./mk/r36s/scripts/zip-portmaster.sh   # needs PORTMASTER_TREE=$OUT
+```
+
+---
+
 ## References
 
 - [ArkOS Building wiki](https://github.com/christianhaitian/ArkOS/wiki/Building) — Ubuntu 19.10 base, arm64/armhf chroots, Mali + SDL2 notes  

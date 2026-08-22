@@ -1,13 +1,18 @@
 # R36S / ArkOS (RK3326) cross builds against a published ArkOS sysroot.
 #
-# The sysroot tarball supplies aarch64 headers + shared libs (glibc ~2.30 era,
-# SDL2, GLES, …) so the binary can run on stock ArkOS — unlike pkgsCross
-# alone, which links modern nixpkgs glibc/Mesa.
+# The sysroot supplies aarch64 headers + shared libs (glibc ~2.30 era, SDL2,
+# GLES, …) so the binary can run on stock ArkOS — unlike pkgsCross alone,
+# which links modern nixpkgs glibc/Mesa.
+#
+# Packaging (share extras, PortMaster tree, zip) lives in mk/r36s/scripts/
+# with static assets in mk/r36s/portmaster/. This file wires CMake/sysroot
+# and invokes those scripts — they can also be run outside Nix.
 #
 # Usage:
 #   nix build .#arkos-sysroot
 #   nix build .#supertux-milestone1-r36s
-#   nix build .#supertux-milestone1-r36s-portmaster   # PortMaster tree for /roms/ports
+#   nix build .#supertux-milestone1-r36s-portmaster
+#   nix build .#supertux-milestone1-r36s-portmaster-zip
 #
 { lib
 , stdenv
@@ -355,43 +360,16 @@ let
 
       postInstall = ''
         mkdir -p $out/share/supertux-milestone1
-        # CMake may have installed data/ as non-writable; ensure we can add files.
         chmod -R u+w $out/share/supertux-milestone1 || true
-        if [ -d "$src/data" ]; then
-          cp -a "$src/data/." $out/share/supertux-milestone1/ || true
-          chmod -R u+w $out/share/supertux-milestone1 || true
+        if [ ! -d "$src/data" ]; then
+          echo "error: source data/ missing — incomplete checkout" >&2
+          exit 1
         fi
-        cat > $out/share/supertux-milestone1/README-R36S.txt << EOF_README
-SuperTux Milestone 1 — R36S / ArkOS (sysroot-linked)
-====================================================
-
-Binary: bin/supertux-milestone1
-  SDL2 + GLES2, linked against the ArkOS aarch64 sysroot.
-
-Deploy the binary + share/supertux-milestone1 data to the device.
-
-Controls (important)
---------------------
-SDL2 only opens SDL GameController devices. The R36S GO-Super Gamepad is
-often joystick-only unless SDL_GAMECONTROLLERCONFIG is set.
-
-  Preferred: nix build .#supertux-milestone1-r36s-portmaster
-  and install under /roms/ports/ (launcher sources PortMaster control.txt).
-
-  Manual: export the GO-Super mapping, then run with -v and confirm
-  "[pad] … controller" (not "joystick-only"). See mk/r36s/CROSSCOMPILE.md.
-EOF_README
-        cat > $out/share/supertux-milestone1/supertux-milestone1.sh << 'LAUNCH'
-#!/bin/bash
-DIR="$(cd "$(dirname "$0")" && pwd)"
-cd "$DIR"
-BIN="$DIR/../bin/supertux-milestone1"
-if [ ! -x "$BIN" ]; then BIN="$DIR/supertux-milestone1"; fi
-# Without PortMaster control.txt, set SDL_GAMECONTROLLERCONFIG for GO-Super
-# or the pad stays joystick-only (see mk/r36s/CROSSCOMPILE.md).
-exec "$BIN" --fullscreen "$@"
-LAUNCH
-        chmod +x $out/share/supertux-milestone1/supertux-milestone1.sh
+        cp -a "$src/data/." $out/share/supertux-milestone1/
+        chmod -R u+w $out/share/supertux-milestone1
+        # README + simple launcher are real files under mk/r36s/.
+        PREFIX="$out" MK_R36S="${../mk/r36s}" \
+          ${../mk/r36s/scripts/package-r36s-share.sh}
       '';
 
       meta = with lib; {
@@ -402,18 +380,18 @@ LAUNCH
       };
     };
 
-  # Wrap a mkSuperTuxR36s result as a PortMaster-ready tree:
-  #   SuperTux Milestone 1.sh + supertux-milestone1/ + metadata
-  # Copy into /roms/ports/ or zip for PortMaster autoinstall.
+  # PortMaster tree + zip: logic lives in mk/r36s/scripts/ + mk/r36s/portmaster/.
+  # Nix only supplies paths and runs the scripts (usable outside the flake too).
   mkSuperTuxR36sPortMaster = {
     r36sPkg
   , version
   , pname ? "supertux-milestone1-r36s-portmaster"
-  , title ? "SuperTux Milestone 1"
   , scriptName ? "SuperTux Milestone 1.sh"
   , portDirName ? "supertux-milestone1"
   , screenshotSrc ? ../supertux-milestone1.png
+  , portMasterSrc ? ../mk/r36s/portmaster
   }:
+    assert builtins.pathExists screenshotSrc;
     stdenvNoCC.mkDerivation {
       inherit pname version;
       dontUnpack = true;
@@ -423,181 +401,19 @@ LAUNCH
       # shebangs to a nix store path (causes "bad interpreter" on R36S).
       dontPatchShebangs = true;
       dontFixup = true;
-
-      # Binary is already cross-built; this is only packaging.
       nativeBuildInputs = [ ];
 
       installPhase = ''
         set -euo pipefail
-        root="$out"
-        gamedir="$root/${portDirName}"
-        mkdir -p "$gamedir/data" "$gamedir/licenses" "$gamedir/conf"
-
-        # Binary from the R36S derivation
-        install -m755 "${r36sPkg}/bin/supertux-milestone1" \
-          "$gamedir/supertux-milestone1"
-
-        # Game data (CMake DATA_PREFIX was share/supertux-milestone1).
-        # Store paths are mode 444/555; make writable so we can drop helpers.
-        if [ -d "${r36sPkg}/share/supertux-milestone1" ]; then
-          cp -a "${r36sPkg}/share/supertux-milestone1/." "$gamedir/data/"
-          chmod -R u+w "$gamedir/data"
-          # Keep only game assets under data/; drop packaging helpers
-          rm -f "$gamedir/data/supertux-milestone1.sh" \
-                "$gamedir/data/README-R36S.txt"
-        fi
-
-        # Placeholder / project icon as screenshot + cover (PortMaster wants
-        # 4:3 gameplay ideally; icon is fine until a real capture is added).
-        if [ -f "${screenshotSrc}" ]; then
-          cp -f "${screenshotSrc}" "$root/screenshot.png"
-          cp -f "${screenshotSrc}" "$root/cover.png"
-          cp -f "${screenshotSrc}" "$gamedir/cover.png"
-        else
-          # Minimal valid 1x1 PNG if the asset is missing
-          printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82' \
-            > "$root/screenshot.png"
-          cp -f "$root/screenshot.png" "$root/cover.png"
-          cp -f "$root/screenshot.png" "$gamedir/cover.png"
-        fi
-
-        # License stubs
-        if [ -d "${r36sPkg}/share/licenses" ]; then
-          cp -a "${r36sPkg}/share/licenses/." "$gamedir/licenses/" || true
-        fi
-        cat > "$gamedir/licenses/README.txt" << 'EOF_LIC'
-SuperTux Milestone 1 — see upstream GPL-3.0-or-later and LICENSES/ in the source tree.
-This PortMaster package redistributes the game binary and data for ArkOS/R36S.
-EOF_LIC
-
-        # PortMaster launch script (sources control.txt → SDL_GAMECONTROLLERCONFIG)
-        cat > "$root/${scriptName}" << 'EOF_LAUNCH'
-#!/bin/bash
-# SuperTux Milestone 1 — PortMaster launcher for R36S / ArkOS
-
-XDG_DATA_HOME=''${XDG_DATA_HOME:-$HOME/.local/share}
-
-if [ -d "/opt/system/Tools/PortMaster/" ]; then
-  controlfolder="/opt/system/Tools/PortMaster"
-elif [ -d "/opt/tools/PortMaster/" ]; then
-  controlfolder="/opt/tools/PortMaster"
-elif [ -d "$XDG_DATA_HOME/PortMaster/" ]; then
-  controlfolder="$XDG_DATA_HOME/PortMaster"
-else
-  controlfolder="/roms/ports/PortMaster"
-fi
-
-source "$controlfolder/control.txt"
-[ -f "''${controlfolder}/mod_''${CFW_NAME}.txt" ] && source "''${controlfolder}/mod_''${CFW_NAME}.txt"
-get_controls
-
-GAMEDIR="/$directory/ports/supertux-milestone1"
-CONFDIR="$GAMEDIR/conf"
-
-mkdir -p "$CONFDIR"
-# SD/FAT copies can leave files non-writable for user "ark"
-chmod -R u+rwX "$GAMEDIR" 2>/dev/null || true
-cd "$GAMEDIR" || exit 1
-
-if [ -w "$GAMEDIR" ]; then
-  > "$GAMEDIR/log.txt" 2>/dev/null && exec > >(tee -a "$GAMEDIR/log.txt") 2>&1 || true
-fi
-
-export XDG_DATA_HOME="$CONFDIR"
-export XDG_CONFIG_HOME="$CONFDIR"
-export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
-
-# Native aarch64 SDL2 gamecontroller input — no gptokeyb needed.
-pm_platform_helper "$GAMEDIR/supertux-milestone1" 2>/dev/null || true
-
-# Force on-device data + config dirs (do not use any baked-in install prefix).
-./supertux-milestone1 \
-  --datadir "$GAMEDIR/data" \
-  --userdir "$CONFDIR" \
-  --fullscreen \
-  "$@"
-pm_finish 2>/dev/null || true
-EOF_LAUNCH
-        chmod +x "$root/${scriptName}"
-
-        # port.json (PortMaster catalog / autoinstall metadata)
-        # "name" should match the autoinstall zip basename (includes version).
-        cat > "$root/port.json" << EOF_JSON
-{
-  "version": 2,
-  "name": "supertux-milestone1-${version}.zip",
-  "items": [
-    "${scriptName}",
-    "${portDirName}"
-  ],
-  "items_opt": null,
-  "attr": {
-    "title": "${title}",
-    "desc": "Classic SuperTux Milestone 1 (SDL2 + GLES2) for ArkOS / R36S. Free jump-and-run platformer starring Tux.",
-    "inst": "Ready to run. Copy SuperTux Milestone 1.sh and the supertux-milestone1/ folder into /roms/ports/ (or install the zip via PortMaster autoinstall).",
-    "genres": ["platform", "action"],
-    "porter": ["SuperTux-Origins"],
-    "image": {},
-    "rtr": true,
-    "runtime": null,
-    "reqs": [],
-    "arch": ["aarch64"]
-  }
-}
-EOF_JSON
-
-        # EmulationStation metadata (cover used as list art)
-        cat > "$root/gameinfo.xml" << EOF_XML
-<?xml version="1.0" encoding="utf-8"?>
-<gameList>
-  <game>
-    <path>./${scriptName}</path>
-    <name>${title}</name>
-    <desc>Classic SuperTux Milestone 1 — free jump-and-run platformer starring Tux. SDL2 + GLES2 build for ArkOS / R36S.</desc>
-    <releasedate>20040511T000000</releasedate>
-    <developer>SuperTux Team</developer>
-    <publisher>SuperTux-Origins</publisher>
-    <genre>Platform</genre>
-    <image>./${portDirName}/cover.png</image>
-  </game>
-</gameList>
-EOF_XML
-
-        cat > "$root/README.md" << 'EOF_README'
-## SuperTux Milestone 1 (R36S / ArkOS)
-
-Native **aarch64** build linked against the ArkOS sysroot (SDL2 + GLES2).
-
-### Install
-
-1. Copy `SuperTux Milestone 1.sh` and the `supertux-milestone1/` directory to `/roms/ports/` on the device, **or**
-2. Zip this folder and place the zip in `ports/PortMaster/autoinstall/`, then open PortMaster once.
-
-### Controls (required)
-
-This build uses **SDL2 GameController** only. The R36S built-in **GO-Super
-Gamepad** does not expose a mapping by default when the binary is started
-outside PortMaster; you will see:
-
-    Warning: Joystick(s) present but none have a gamecontroller mapping.
-
-**This PortMaster launcher** sources `control.txt` (`get_controls`) so
-`SDL_GAMECONTROLLERCONFIG` is set for the device. Launch via EmulationStation
-**Ports** (or the `.sh` script), not by running the binary alone over SSH
-without that env.
-
-If you must run the binary directly, export a GO-Super mapping first (see
-`mk/r36s/CROSSCOMPILE.md`) and use `-v` until the log shows
-`[pad] … controller "GO-Super Gamepad"`.
-
-In-game defaults: D-pad / left stick move, **A** jump, **B** run/fire, **Start** menu.
-
-### Credits
-
-Thanks to the SuperTux developers and the PortMaster / ArkOS communities.
-EOF_README
-
-        '';
+        export R36S_PKG="${r36sPkg}"
+        export OUT="$out"
+        export VERSION="${version}"
+        export SCREENSHOT_SRC="${screenshotSrc}"
+        export PORTMASTER_SRC="${portMasterSrc}"
+        export PORT_DIR_NAME="${portDirName}"
+        export SCRIPT_NAME="${scriptName}"
+        ${../mk/r36s/scripts/package-portmaster.sh}
+      '';
 
       meta = with lib; {
         description = "PortMaster package of SuperTux Milestone 1 for R36S/ArkOS";
@@ -608,13 +424,10 @@ EOF_README
     };
 
   # Zip of the PortMaster tree for autoinstall (ports/PortMaster/autoinstall/).
-  # Flat archive: launcher + port dir + metadata at zip root (matches port.json).
   mkSuperTuxR36sPortMasterZip = {
     portMasterPkg
   , version
   , pname ? "supertux-milestone1-r36s-portmaster-zip"
-  # Include version so result/ is distinguishable across builds (like win32 zips).
-  , zipName ? "supertux-milestone1-${version}.zip"
   }:
     stdenvNoCC.mkDerivation {
       inherit pname version;
@@ -623,13 +436,14 @@ EOF_README
       dontBuild = true;
       dontFixup = true;
       dontPatchShebangs = true;
-
       nativeBuildInputs = [ zip ];
 
       installPhase = ''
         set -euo pipefail
-        mkdir -p "$out"
-        ( cd "${portMasterPkg}" && zip -r -9 "$out/${zipName}" . )
+        export PORTMASTER_TREE="${portMasterPkg}"
+        export OUT="$out"
+        export VERSION="${version}"
+        ${../mk/r36s/scripts/zip-portmaster.sh}
       '';
 
       meta = with lib; {
@@ -639,6 +453,7 @@ EOF_README
         hydraPlatforms = [];
       };
     };
+
 
 in
 {

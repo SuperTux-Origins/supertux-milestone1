@@ -442,6 +442,29 @@ Primary reason SDL 1.2 remains supported. Details: `mk/gp2x/CROSSCOMPILE.md`.
 
 ---
 
+
+---
+
+## Media / packaging art
+
+PortMaster and store listings. Title menu capture is already wired; remaining shots are optional polish.
+
+**Done**
+- [x] Title-screen screenshot (640×480) → `mk/r36s/portmaster/screenshot.png` + `media/title-screen.png` (PortMaster `screenshot.png` / `cover.png`, ES `gameinfo.xml`)
+- [x] Project logo/icon → `supertux-milestone1.png` (flake branding; not used as PortMaster cover anymore)
+- [x] In-game window icon → `data/images/icon.png` (runtime)
+- [x] Android launcher mipmaps → `mk/android/app/res/mipmap-*/ic_launcher.png`
+
+**Still wanted**
+- [ ] In-level **gameplay** screenshot (640×480 preferred) — Tux mid-action; better PortMaster/catalog “action” art than the menu alone
+- [ ] **Worldmap** screenshot (640×480) — optional second gallery / README image
+- [ ] Square **app icon** 512×512 (or 256×256) — Flathub / other stores if we publish there
+- [ ] GitHub / OpenGraph **banner** (~1280×640) — social preview for the repo
+- [ ] Optional: separate PortMaster **cover** vs **screenshot** (currently one image fills both)
+
+**Not needed for current flake targets:** GP2X-specific art, wasm-specific art, Windows `.ico` (uses in-game icon).
+
+
 ## Robustness audit (SEGFAULT / error handling)
 
 From in-depth code audit. Goal: no SIGSEGV on corrupt/missing data in release (NDEBUG).

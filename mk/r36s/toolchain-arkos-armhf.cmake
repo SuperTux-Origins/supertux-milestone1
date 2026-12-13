@@ -4,7 +4,7 @@
 #   export ARKOS_SYSROOT=/path/to/armhf-rootfs
 #   cmake -S . -B build-r36s-hf \
 #     -DCMAKE_TOOLCHAIN_FILE=mk/r36s/toolchain-arkos-armhf.cmake \
-#     -DENABLE_SDL2=ON -DENABLE_GLES2=ON -DENABLE_SOUND=ON
+#     -DENABLE_SDL3=ON -DENABLE_GLES2=ON -DENABLE_SOUND=ON
 #
 # See mk/r36s/CROSSCOMPILE.md
 
@@ -16,7 +16,7 @@ if(NOT ARKOS_SYSROOT AND DEFINED ENV{ARKOS_SYSROOT})
 endif()
 if(NOT ARKOS_SYSROOT)
   message(FATAL_ERROR
-    "ARKOS_SYSROOT is not set. Point it at an armhf rootfs with SDL2/GLES dev files.\n"
+    "ARKOS_SYSROOT is not set. Point it at an armhf rootfs with SDL3/GLES dev files.\n"
     "See mk/r36s/CROSSCOMPILE.md")
 endif()
 
@@ -44,7 +44,7 @@ set(ENV{PKG_CONFIG_PATH} "")
 set(CMAKE_C_FLAGS_INIT   "-march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard")
 set(CMAKE_CXX_FLAGS_INIT "-march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard")
 
-set(ENABLE_SDL2   ON  CACHE BOOL "SDL2 backend" FORCE)
+set(ENABLE_SDL3   ON  CACHE BOOL "SDL3 backend" FORCE)
 set(ENABLE_GLES2  ON  CACHE BOOL "OpenGL ES 2.0" FORCE)
 set(ENABLE_GP2X   OFF CACHE BOOL "GP2X defines" FORCE)
 set(ENABLE_RES320X240 OFF CACHE BOOL "320×240 layout" FORCE)

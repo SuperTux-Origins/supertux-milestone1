@@ -68,8 +68,8 @@ struct JoystickKeymap
 
 extern JoystickKeymap joystick_keymap;
 
-#ifdef USE_SDL2
-/** Logical actions → SDL_GameControllerButton values (remappable).
+#ifdef USE_SDL3
+/** Logical actions → SDL_GamepadButton values (remappable).
  *  D-Pad movement uses left/right/up/duck buttons.
  *  Analog stick movement always uses LEFTX/LEFTY with analog_dead_zone.
  *  Up is for worldmap / menu navigation; bind D-Pad Up to Jump if you want
@@ -116,7 +116,7 @@ extern bool verbose_mode;
 extern bool show_fps;
 extern bool show_mouse;
 
-/** Always-on log: SDL_Log on SDL2 (logcat on Android), fprintf on SDL 1.2. */
+/** Always-on log: SDL_Log on SDL3 (logcat on Android), fprintf on SDL 1.2. */
 void st_log(const char* fmt, ...);
 /** SDL_Delay, or no-op when the Emscripten app_loop owns pacing. */
 void st_frame_delay(unsigned int ms);
@@ -140,9 +140,9 @@ extern char* st_dir;
 extern char* st_save_dir;
 
 extern float game_speed;
-#ifdef USE_SDL2
-/** Open gamepad via SDL_GameController (SDL2 only). */
-extern SDL_GameController* game_controller;
+#ifdef USE_SDL3
+/** Open gamepad via SDL_Gamepad (SDL3 only). */
+extern SDL_Gamepad* game_controller;
 #else
 extern SDL_Joystick * js;
 #endif

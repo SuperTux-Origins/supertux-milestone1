@@ -8,7 +8,6 @@
 #include <errno.h>
 #include <unistd.h>
 #include "platform_config.h"
-#include <SDL_image.h>
 
 #include "defines.h"
 #include "globals.h"

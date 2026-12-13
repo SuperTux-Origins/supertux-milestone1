@@ -13,6 +13,8 @@
 
 #ifdef USE_GLES2
 #  include <GLES2/gl2.h>
+#elif defined(USE_SDL3)
+#  include <SDL3/SDL_opengl.h>
 #else
 #  include <SDL_opengl.h>
 #endif

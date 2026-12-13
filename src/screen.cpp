@@ -9,7 +9,6 @@
 #include <unistd.h>
 #include "platform_config.h"
 #include "touch_controls.h"
-#include <SDL_image.h>
 
 #ifndef WIN32
 #include <sys/types.h>
@@ -49,7 +48,7 @@ void clearscreen(int r, int g, int b)
   {
 #endif
 
-    SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, r, g, b));
+    SDL_FillRect(screen, NULL, st_map_RGB(screen, r, g, b));
 #ifndef NOOPENGL
 
     }
@@ -159,7 +158,7 @@ else
  */
 void putpixel(SDL_Surface *surface, int x, int y, Uint32 pixel)
 {
-  int bpp = surface->format->BytesPerPixel;
+  int bpp = st_bytes(surface);
   /* Here p is the address to the pixel we want to set */
   Uint8 *p = (Uint8 *)surface->pixels + y * surface->pitch + x * bpp;
 
@@ -200,7 +199,7 @@ void drawpixel(int x, int y, Uint32 pixel)
   /* Lock the screen for direct access to the pixels */
   if ( SDL_MUSTLOCK(screen) )
     {
-      if ( SDL_LockSurface(screen) < 0 )
+      if ( !st_lock(screen) )
         {
           fprintf(stderr, "Can't lock screen: %s\n", SDL_GetError());
           return;
@@ -256,7 +255,7 @@ void drawline(int x1, int y1, int x2, int y2, int r, int g, int b, int a)
 
       /* Basic unantialiased Bresenham line algorithm */
       int lg_delta, sh_delta, cycle, lg_step, sh_step;
-      Uint32 color = SDL_MapRGBA(screen->format, r, g, b, a);
+      Uint32 color = st_map_RGBA(screen, r, g, b, a);
 
       lg_delta = x2 - x1;
       sh_delta = y2 - y1;
@@ -355,11 +354,11 @@ if(h < 0)
 
       if(a != 255)
         {
-          temp = SDL_CreateRGBSurface(screen->flags, rect.w, rect.h, screen->format->BitsPerPixel,
-                                      screen->format->Rmask,
-                                      screen->format->Gmask,
-                                      screen->format->Bmask,
-                                      screen->format->Amask);
+          temp = SDL_CreateRGBSurface(screen->flags, rect.w, rect.h, st_bits(screen),
+                                      st_format(screen)->Rmask,
+                                      st_format(screen)->Gmask,
+                                      st_format(screen)->Bmask,
+                                      st_format(screen)->Amask);
 
 
           src.x = 0;
@@ -367,16 +366,16 @@ if(h < 0)
           src.w = rect.w;
           src.h = rect.h;
 
-          SDL_FillRect(temp, &src, SDL_MapRGB(screen->format, r, g, b));
+          SDL_FillRect(temp, &src, st_map_RGB(screen, r, g, b));
 
           SDL_SetAlpha(temp, SDL_SRCALPHA, a);
 
-          SDL_BlitSurface(temp,0,screen,&rect);
+          st_blit(temp,0,screen,&rect);
 
           SDL_FreeSurface(temp);
         }
       else
-        SDL_FillRect(screen, &rect, SDL_MapRGB(screen->format, r, g, b));
+        SDL_FillRect(screen, &rect, st_map_RGB(screen, r, g, b));
 
 #ifndef NOOPENGL
 

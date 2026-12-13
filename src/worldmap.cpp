@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2004 Ingo Ruhnke <grumbel@gmx.de>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <cstdlib>
 #include <iostream>
 #include <fstream>
 #include <vector>
@@ -601,11 +602,11 @@ WorldMap::get_input()
 
       if (Menu::current())
         {
-#ifdef USE_SDL2
+#ifdef USE_SDL3
           /* Menu button toggles the pause menu closed (do not treat as HIT). */
-          if (event.type == SDL_CONTROLLERBUTTONDOWN
+          if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN
               && use_joystick
-              && (int)event.cbutton.button == gamecontroller_keymap.menu)
+              && (int)event.gbutton.button == gamecontroller_keymap.menu)
             {
               on_escape_press();
               st_gamepad_menu_ack();
@@ -638,15 +639,9 @@ WorldMap::get_input()
           exit(0);
           break;
 
-#ifdef USE_SDL2
-        case SDL_WINDOWEVENT:
-          /* Focus loss: do not pause / open the worldmap menu. */
-          break;
-#endif
-
         case SDL_KEYDOWN:
           {
-            SDLKey key = event.key.keysym.sym;
+            SDLKey key = st_key(event);
             if (key == (SDLKey)keymap.jump || key == (SDLKey)keymap.fire)
               enter_level = true;
           }
@@ -667,34 +662,34 @@ WorldMap::get_input()
           break;
 #endif
 
-#ifdef USE_SDL2
-        case SDL_CONTROLLERAXISMOTION:
+#ifdef USE_SDL3
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION:
           if (!use_joystick)
             break;
           {
             const int dz = gamecontroller_keymap.analog_dead_zone;
-            if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX)
+            if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX)
               {
-                if (event.caxis.value < -dz)
+                if (event.gaxis.value < -dz)
                   input_direction = D_WEST;
-                else if (event.caxis.value > dz)
+                else if (event.gaxis.value > dz)
                   input_direction = D_EAST;
               }
-            else if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)
+            else if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)
               {
-                if (event.caxis.value > dz)
+                if (event.gaxis.value > dz)
                   input_direction = D_SOUTH;
-                else if (event.caxis.value < -dz)
+                else if (event.gaxis.value < -dz)
                   input_direction = D_NORTH;
               }
           }
           break;
 
-        case SDL_CONTROLLERBUTTONDOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
           if (!use_joystick)
             break;
           {
-            int b = (int)event.cbutton.button;
+            int b = (int)event.gbutton.button;
             if (b == gamecontroller_keymap.jump
                 || b == gamecontroller_keymap.fire)
               enter_level = true;
@@ -790,7 +785,7 @@ WorldMap::get_input()
    * only lasts one frame, so we must poll held controller state every frame. */
   if (!Menu::current())
     {
-      const Uint8 *keystate = SDL_GetKeyState(NULL);
+      const ST_KeyState *keystate = SDL_GetKeyState(NULL);
 
       if (st_key_held(keystate, (SDLKey)keymap.left) || touch_controls_held(0))
         input_direction = D_WEST;
@@ -801,38 +796,38 @@ WorldMap::get_input()
       else if (st_key_held(keystate, (SDLKey)keymap.duck) || touch_controls_held(3))
         input_direction = D_SOUTH;
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
       if (use_joystick && game_controller)
         {
           const int dz = gamecontroller_keymap.analog_dead_zone;
-          Sint16 ax = SDL_GameControllerGetAxis(game_controller,
-                                                SDL_CONTROLLER_AXIS_LEFTX);
-          Sint16 ay = SDL_GameControllerGetAxis(game_controller,
-                                                SDL_CONTROLLER_AXIS_LEFTY);
-          if (SDL_GameControllerGetButton(game_controller,
-                (SDL_GameControllerButton)gamecontroller_keymap.left)
+          Sint16 ax = SDL_GetGamepadAxis(game_controller,
+                                                SDL_GAMEPAD_AXIS_LEFTX);
+          Sint16 ay = SDL_GetGamepadAxis(game_controller,
+                                                SDL_GAMEPAD_AXIS_LEFTY);
+          if (SDL_GetGamepadButton(game_controller,
+                (SDL_GamepadButton)gamecontroller_keymap.left)
               || ax < -dz)
             input_direction = D_WEST;
-          else if (SDL_GameControllerGetButton(game_controller,
-                (SDL_GameControllerButton)gamecontroller_keymap.right)
+          else if (SDL_GetGamepadButton(game_controller,
+                (SDL_GamepadButton)gamecontroller_keymap.right)
                    || ax > dz)
             input_direction = D_EAST;
-          else if (SDL_GameControllerGetButton(game_controller,
-                (SDL_GameControllerButton)gamecontroller_keymap.up)
+          else if (SDL_GetGamepadButton(game_controller,
+                (SDL_GamepadButton)gamecontroller_keymap.up)
                    || ay < -dz)
             input_direction = D_NORTH;
-          else if (SDL_GameControllerGetButton(game_controller,
-                (SDL_GameControllerButton)gamecontroller_keymap.duck)
+          else if (SDL_GetGamepadButton(game_controller,
+                (SDL_GamepadButton)gamecontroller_keymap.duck)
                    || ay > dz)
             input_direction = D_SOUTH;
 
           /* Enter level: edge-trigger so holding Jump does not re-enter. */
           static bool prev_enter = false;
           bool enter_now =
-            SDL_GameControllerGetButton(game_controller,
-              (SDL_GameControllerButton)gamecontroller_keymap.jump)
-            || SDL_GameControllerGetButton(game_controller,
-              (SDL_GameControllerButton)gamecontroller_keymap.fire);
+            SDL_GetGamepadButton(game_controller,
+              (SDL_GamepadButton)gamecontroller_keymap.jump)
+            || SDL_GetGamepadButton(game_controller,
+              (SDL_GamepadButton)gamecontroller_keymap.fire);
           if (enter_now && !prev_enter)
             enter_level = true;
           prev_enter = enter_now;
@@ -844,7 +839,7 @@ WorldMap::get_input()
         enter_level = true;
     }
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   /* Poll Menu/Start (edge) even when CONTROLLERBUTTONDOWN is absent. */
   if (st_gamepad_menu_just_pressed())
     on_escape_press();
@@ -1082,7 +1077,7 @@ if (app_loop_active())
         }
       else if(menu == options_menu
                || menu == options_touch_menu
-#ifdef USE_SDL2
+#ifdef USE_SDL3
                || menu == options_gamepad_device_menu
 #endif
               )

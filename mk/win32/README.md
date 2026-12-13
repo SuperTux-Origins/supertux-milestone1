@@ -18,7 +18,7 @@ export NAME=supertux-milestone1 VERSION=0.1.5-dev ARCH_TAG=win32-x64
 | Script | Role |
 |--------|------|
 | `package-flat.sh` | `.exe` + DLLs + `data/` at package root |
-| `run-wine.sh` | Temp `WINEPREFIX`, native `SDL2.dll` preferred |
+| `run-wine.sh` | Temp `WINEPREFIX`, native `SDL3.dll` preferred |
 | `zip-redistributable.sh` | `name-version-archTag.zip` |
 
 Missing `.exe`, DLLs, or `share/supertux-milestone1` fails the package step.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2004 Tobias Glaesser <tobi.web@gmx.de>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "SDL_image.h"
+#include "platform_config.h"
 #include "string.h"
 #include "stdlib.h"
 #include "setup.h"

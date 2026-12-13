@@ -18,14 +18,14 @@ MouseCursor::MouseCursor(std::string cursor_file, int frames) : mid_x(0), mid_y(
   timer.init(false);
   timer.start(MC_FRAME_PERIOD);
   
-  SDL_ShowCursor(SDL_DISABLE);
+  st_show_cursor(false);
 }
 
 MouseCursor::~MouseCursor()
 {
   delete cursor;
 
-  SDL_ShowCursor(SDL_ENABLE);
+  st_show_cursor(true);
 }
 
 int MouseCursor::state()
@@ -47,7 +47,7 @@ void MouseCursor::set_mid(int x, int y)
 void MouseCursor::draw()
 {
   int x,y,w,h;
-  /* Window/touch coords → logical ST_SCREEN (letterbox-aware on SDL2). */
+  /* Window/touch coords → logical ST_SCREEN (letterbox-aware on SDL3). */
   Uint8 ispressed = (Uint8)platform_get_mouse_state(&x, &y);
   w = cursor->w / tot_frames;
   h = cursor->h / MC_STATES_NB;

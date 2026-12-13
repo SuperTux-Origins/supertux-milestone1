@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Platform abstraction for SuperTux Milestone 1.
-// Isolates SDL 1.2 vs SDL 2 video/window differences so gameplay code
+// Isolates SDL 1.2 vs SDL 3 video/window differences so gameplay code
 // does not grow a forest of version ifdefs.
 //
-// Selected at CMake time via ENABLE_SDL2 → compile definition USE_SDL2.
+// Selected at CMake time via ENABLE_SDL3 → compile definition USE_SDL3.
 
 #ifndef SUPERTUX_PLATFORM_H
 #define SUPERTUX_PLATFORM_H
@@ -43,16 +43,16 @@ void platform_update_rect(int x, int y, int w, int h);
 /** Shut down video (window/context). Does not call full SDL_Quit. */
 void platform_video_shutdown(void);
 
-/** Backend name for diagnostics ("SDL1" or "SDL2"). */
+/** Backend name for diagnostics ("SDL1" or "SDL3"). */
 const char* platform_name(void);
 
-/** Window icon (SDL1: WM icon; SDL2: SDL_SetWindowIcon). */
+/** Window icon (SDL1: WM icon; SDL3: SDL_SetWindowIcon). */
 void platform_set_icon(SDL_Surface* icon);
 
 /** Map window/client coordinates (touch, mouse events) into logical
  *  ST_SCREEN_W×ST_SCREEN_H space used by gameplay and the software
  *  backbuffer. No-op when the window matches logical size (SDL1, or
- *  SDL2 without letterbox). Safe to call with NULL. */
+ *  SDL3 without letterbox). Safe to call with NULL. */
 void platform_window_to_logical(int* x, int* y);
 
 /** SDL_GetMouseState then map into logical coordinates. */

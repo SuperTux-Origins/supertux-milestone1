@@ -8,7 +8,7 @@
 #include "mikmod.h"
 #endif
 
-#include <SDL_mixer.h>
+#include "platform_config.h"
 #include <string>
 #include <map>
 

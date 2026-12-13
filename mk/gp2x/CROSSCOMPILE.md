@@ -1,8 +1,8 @@
 # Cross-compiling for GP2X and Wiz (Open2x / OpenWiz)
 
 This is the **primary reason** the tree still builds with **SDL 1.2**: both
-handhelds ship community firmwares that expose SDL 1.2 (not SDL2). Desktop
-defaults remain SDL2 via CMake; handheld targets force the SDL1 backend.
+handhelds ship community firmwares that expose SDL 1.2 (not SDL3). Desktop
+defaults remain SDL3 via CMake; handheld targets force the SDL1 backend.
 
 Status: **CMake + flake target compile**. Cross-builds with the historical
 Open2x toolchain produce an ARM soft-float `.gpe`. Device smoke-test still
@@ -25,8 +25,8 @@ Both use the same in-tree defines for gameplay layout:
 Wiz binaries often reuse `-DGP2X` because the SDL joystick button numbering is
 close enough; confirm on hardware before shipping a Wiz-only build.
 
-**SDL2 is not viable** on stock Open2x/OpenWiz userspace. Keep
-`-DENABLE_SDL2=OFF` for these targets.
+**SDL3 is not viable** on stock Open2x/OpenWiz userspace. Keep
+`-DENABLE_SDL3=OFF` for these targets.
 
 ---
 
@@ -125,7 +125,7 @@ cmake -S . -B build-gp2x \
   -DCMAKE_TOOLCHAIN_FILE=mk/gp2x/toolchain-open2x.cmake \
   -DENABLE_GP2X=ON \
   -DENABLE_RES320X240=ON \
-  -DENABLE_SDL2=OFF \
+  -DENABLE_SDL3=OFF \
   -DENABLE_OPENGL=OFF \
   -DENABLE_SOUND=OFF \
   -DOPEN2X_ROOT="$OPEN2X_ROOT" \
@@ -144,7 +144,7 @@ cmake -S . -B build-wiz \
   -DCMAKE_TOOLCHAIN_FILE=mk/gp2x/toolchain-openwiz.cmake \
   -DENABLE_GP2X=ON \
   -DENABLE_RES320X240=ON \
-  -DENABLE_SDL2=OFF \
+  -DENABLE_SDL3=OFF \
   -DENABLE_OPENGL=OFF \
   -DENABLE_SOUND=OFF \
   -DOPENWIZ_ROOT="$OPENWIZ_ROOT"

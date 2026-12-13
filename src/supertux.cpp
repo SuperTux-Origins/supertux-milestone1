@@ -8,6 +8,9 @@
 #include "globals.h"
 #include "setup.h"
 #include "platform_config.h"
+#ifdef USE_SDL3
+#include <SDL3/SDL_main.h>
+#endif
 #include "intro.h"
 #include "title.h"
 #include "app_loop.h"

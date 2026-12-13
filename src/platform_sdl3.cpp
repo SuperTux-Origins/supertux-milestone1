@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-2026 SuperTux Milestone 1 port contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// SDL 2 platform backend
+// SDL 3 platform backend
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +12,7 @@
 #include "defines.h"
 #include "touch_controls.h"
 #include "texture.h"
-#include <SDL_image.h>
+
 #ifndef NOOPENGL
 #include "gl_compat.h"
 #ifdef USE_GLES2
@@ -282,7 +282,10 @@ void platform_window_to_logical(int* x, int* y)
 
 Uint32 platform_get_mouse_state(int* x, int* y)
 {
-  Uint32 buttons = SDL_GetMouseState(x, y);
+  float mx, my;
+  Uint32 buttons = SDL_GetMouseState(&mx, &my);
+  if (x) *x = (int)mx;
+  if (y) *y = (int)my;
   platform_window_to_logical(x, y);
   return buttons;
 }
@@ -294,7 +297,7 @@ void platform_get_window_size(int* w, int* h)
     {
 #ifndef NOOPENGL
       if (use_gl)
-        SDL_GL_GetDrawableSize(st_window, &ww, &wh);
+        SDL_GetWindowSizeInPixels(st_window, &ww, &wh);
       else
 #endif
         SDL_GetWindowSize(st_window, &ww, &wh);
@@ -319,7 +322,7 @@ void platform_set_content_margins(float left, float right, float top, float bott
     {
 #ifdef USE_GLES2
       if (use_gl)
-        SDL_GL_GetDrawableSize(st_window, &ww, &wh);
+        SDL_GetWindowSizeInPixels(st_window, &ww, &wh);
       else
 #endif
         SDL_GetWindowSize(st_window, &ww, &wh);
@@ -335,26 +338,16 @@ void platform_get_letterbox(int* ox, int* oy, int* dw, int* dh)
   if (dh) *dh = st_lb_dh;
 }
 
-static SDL_Surface*
-create_software_backbuffer(SDL_Surface* window_surface)
+void platform_text_input(bool enabled)
 {
-  if (!window_surface || !window_surface->format)
-    return NULL;
-
-  SDL_PixelFormat* fmt = window_surface->format;
-  SDL_Surface* bb = SDL_CreateRGBSurface(
-      0, ST_SCREEN_W, ST_SCREEN_H, fmt->BitsPerPixel,
-      fmt->Rmask, fmt->Gmask, fmt->Bmask, fmt->Amask);
-  if (!bb)
-    {
-      /* Fall back to a fixed 32-bit format if the window format is awkward. */
-      bb = SDL_CreateRGBSurface(0, ST_SCREEN_W, ST_SCREEN_H, 32,
-                                0x00FF0000, 0x0000FF00, 0x000000FF, 0);
-    }
-  return bb;
+  if (!st_window || enabled == SDL_TextInputActive(st_window))
+    return;
+  if (enabled)
+    SDL_StartTextInput(st_window);
+  else
+    SDL_StopTextInput(st_window);
 }
 
-/** Try exclusive fullscreen, then desktop fullscreen, then windowed. */
 static SDL_Window*
 create_game_window(const char* title, bool opengl, bool* fullscreen_inout)
 {
@@ -367,7 +360,6 @@ create_game_window(const char* title, bool opengl, bool* fullscreen_inout)
      and CSS fit modes; SDL stays at a resizable windowed canvas. */
   (void)fullscreen_inout;
   win = SDL_CreateWindow(title,
-                         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                          ST_SCREEN_W, ST_SCREEN_H,
                          base | SDL_WINDOW_RESIZABLE);
   return win;
@@ -375,18 +367,8 @@ create_game_window(const char* title, bool opengl, bool* fullscreen_inout)
   if (*fullscreen_inout)
     {
       win = SDL_CreateWindow(title,
-                             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                              ST_SCREEN_W, ST_SCREEN_H,
                              base | SDL_WINDOW_FULLSCREEN);
-      if (!win)
-        {
-          VLOG("[video] FULLSCREEN failed (%s), trying FULLSCREEN_DESKTOP\n",
-               SDL_GetError());
-          win = SDL_CreateWindow(title,
-                                 SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                 ST_SCREEN_W, ST_SCREEN_H,
-                                 base | SDL_WINDOW_FULLSCREEN_DESKTOP);
-        }
       if (!win)
         {
           fprintf(stderr, "Warning: fullscreen failed (%s), using windowed\n",
@@ -399,7 +381,6 @@ create_game_window(const char* title, bool opengl, bool* fullscreen_inout)
     {
       /* Resizable: letterbox scales the fixed 640×480 backbuffer to the window. */
       win = SDL_CreateWindow(title,
-                             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                              ST_SCREEN_W, ST_SCREEN_H,
                              base | SDL_WINDOW_RESIZABLE);
     }
@@ -427,17 +408,8 @@ destroy_sw_presenter(void)
 static void
 software_apply_scale_filter(void)
 {
-  const char* quality = use_texture_filtering ? "1" : "0";
-  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, quality);
-  if (!st_sw_tex)
-    return;
-#ifdef SDL_VERSION_ATLEAST
-#if SDL_VERSION_ATLEAST(2, 0, 12)
-  SDL_SetTextureScaleMode(
-      st_sw_tex,
-      use_texture_filtering ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
-#endif
-#endif
+  if (st_sw_tex)
+    SDL_SetTextureScaleMode(st_sw_tex, use_texture_filtering ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
 }
 
 /** SDL_Renderer path: works on Emscripten where GetWindowSurface is a no-op. */
@@ -448,11 +420,9 @@ init_sw_presenter(void)
   if (!st_window)
     return false;
 
-  st_sw_renderer = SDL_CreateRenderer(st_window, -1,
-                                      SDL_RENDERER_ACCELERATED
-                                      | SDL_RENDERER_PRESENTVSYNC);
-  if (!st_sw_renderer)
-    st_sw_renderer = SDL_CreateRenderer(st_window, -1, SDL_RENDERER_SOFTWARE);
+  st_sw_renderer = SDL_CreateRenderer(st_window, NULL);
+  if (st_sw_renderer)
+    SDL_SetRenderVSync(st_sw_renderer, 1);
   if (!st_sw_renderer)
     {
       fprintf(stderr, "Error: SDL_CreateRenderer: %s\n", SDL_GetError());
@@ -484,74 +454,22 @@ software_present(void)
   SDL_GetWindowSize(st_window, &ww, &wh);
   st_update_letterbox(ww, wh);
 
-  /* Software present always goes through SDL_Renderer (letterbox + filter). */
   if (!st_sw_renderer || !st_sw_tex)
-    {
-      if (!init_sw_presenter())
-        return;
-    }
+    return;
 
-  if (st_sw_renderer && st_sw_tex)
-    {
-      software_apply_scale_filter();
-      if (SDL_MUSTLOCK(st_backbuffer))
-        SDL_LockSurface(st_backbuffer);
-      SDL_UpdateTexture(st_sw_tex, NULL, st_backbuffer->pixels, st_backbuffer->pitch);
-      if (SDL_MUSTLOCK(st_backbuffer))
-        SDL_UnlockSurface(st_backbuffer);
+  if (SDL_MUSTLOCK(st_backbuffer) && !SDL_LockSurface(st_backbuffer))
+    return;
+  SDL_UpdateTexture(st_sw_tex, NULL, st_backbuffer->pixels, st_backbuffer->pitch);
+  if (SDL_MUSTLOCK(st_backbuffer))
+    SDL_UnlockSurface(st_backbuffer);
 
-      SDL_SetRenderDrawColor(st_sw_renderer, 0, 0, 0, 255);
-      SDL_RenderClear(st_sw_renderer);
-      SDL_Rect dst;
-      dst.x = st_lb_ox;
-      dst.y = st_lb_oy;
-      dst.w = st_lb_dw > 0 ? st_lb_dw : 1;
-      dst.h = st_lb_dh > 0 ? st_lb_dh : 1;
-      SDL_RenderCopy(st_sw_renderer, st_sw_tex, NULL, &dst);
-      /* Touch overlay paints via software onto window surface — not available
-         with renderer. Skip; pad is GL/overlay oriented. */
-      SDL_RenderPresent(st_sw_renderer);
-      return;
-    }
-
-  SDL_Surface* window_surface = SDL_GetWindowSurface(st_window);
-  if (!window_surface)
-    {
-      VLOG("[video] GetWindowSurface failed (%s); trying renderer present\n",
-           SDL_GetError());
-      if (init_sw_presenter())
-        {
-          software_present();
-          return;
-        }
-      return;
-    }
-
-  st_update_letterbox(window_surface->w, window_surface->h);
-
-  if (window_surface->w == ST_SCREEN_W && window_surface->h == ST_SCREEN_H
-      && st_margin_l == 0.0f && st_margin_r == 0.0f
-      && st_margin_t == 0.0f && st_margin_b == 0.0f)
-    {
-      SDL_BlitSurface(st_backbuffer, NULL, window_surface, NULL);
-    }
-  else
-    {
-      SDL_Rect dst;
-      dst.x = st_lb_ox;
-      dst.y = st_lb_oy;
-      dst.w = st_lb_dw;
-      dst.h = st_lb_dh;
-      if (dst.w < 1) dst.w = 1;
-      if (dst.h < 1) dst.h = 1;
-      SDL_FillRect(window_surface, NULL, SDL_MapRGB(window_surface->format, 0, 0, 0));
-      SDL_BlitScaled(st_backbuffer, NULL, window_surface, &dst);
-    }
-
+  SDL_SetRenderDrawColor(st_sw_renderer, 0, 0, 0, 255);
+  SDL_RenderClear(st_sw_renderer);
+  SDL_FRect dst = { (float)st_lb_ox, (float)st_lb_oy, (float)st_lb_dw, (float)st_lb_dh };
+  SDL_RenderTexture(st_sw_renderer, st_sw_tex, NULL, &dst);
   if (touch_controls_is_enabled())
     touch_controls_draw();
-
-  SDL_UpdateWindowSurface(st_window);
+  SDL_RenderPresent(st_sw_renderer);
 }
 
 #ifndef NOOPENGL
@@ -561,7 +479,7 @@ gl_setup_viewport(void)
   int ww = ST_SCREEN_W;
   int wh = ST_SCREEN_H;
   if (st_window)
-    SDL_GL_GetDrawableSize(st_window, &ww, &wh);
+    SDL_GetWindowSizeInPixels(st_window, &ww, &wh);
 
   st_update_letterbox(ww, wh);
 
@@ -581,7 +499,7 @@ void platform_overlay_begin(void)
 #ifndef NOOPENGL
   if (use_gl && st_window)
     {
-      SDL_GL_GetDrawableSize(st_window, &ww, &wh);
+      SDL_GetWindowSizeInPixels(st_window, &ww, &wh);
 #ifdef USE_GLES2
       gles2_renderer_set_overlay(ww, wh);
 #else
@@ -632,17 +550,10 @@ void platform_overlay_fillrect(int x, int y, int w, int h,
       return;
     }
 #endif
-  /* Software: paint onto the window surface directly. */
-  if (!st_window)
-    return;
-  SDL_Surface* ws = SDL_GetWindowSurface(st_window);
-  if (!ws)
-    return;
-  SDL_Rect dst;
-  dst.x = x; dst.y = y; dst.w = w; dst.h = h;
-  /* Approximate alpha by solid fill (software path rarely used on Android). */
-  SDL_FillRect(ws, &dst, SDL_MapRGB(ws->format, (Uint8)r, (Uint8)g, (Uint8)b));
-  (void)a;
+  SDL_FRect dst = { (float)x, (float)y, (float)w, (float)h };
+  SDL_SetRenderDrawBlendMode(st_sw_renderer, SDL_BLENDMODE_BLEND);
+  SDL_SetRenderDrawColor(st_sw_renderer, r, g, b, a);
+  SDL_RenderFillRect(st_sw_renderer, &dst);
 }
 
 void platform_overlay_surface(Surface* surf, int x, int y, int w, int h)
@@ -657,24 +568,16 @@ void platform_overlay_surface(Surface* surf, int x, int y, int w, int h)
       return;
     }
 #endif
-  /*
-   * Software: SurfaceSDL::draw_stretched blits to the logical `screen`
-   * backbuffer (640×480). Overlay coords are window pixels, so that would
-   * either clip away or stamp garbage into the playfield. Blit onto the
-   * window surface instead (same target as overlay_fillrect).
-   */
-  if (!st_window || !surf->impl)
+  SDL_Surface* src = surf->impl ? surf->impl->get_sdl_surface() : NULL;
+  if (!src)
     return;
-  SDL_Surface* src = surf->impl->get_sdl_surface();
-  SDL_Surface* ws = SDL_GetWindowSurface(st_window);
-  if (!src || !ws)
-    return;
-  SDL_Rect dst;
-  dst.x = x;
-  dst.y = y;
-  dst.w = w;
-  dst.h = h;
-  SDL_BlitScaled(src, NULL, ws, &dst);
+  SDL_Texture* texture = SDL_CreateTextureFromSurface(st_sw_renderer, src);
+  if (texture)
+    {
+      SDL_FRect dst = { (float)x, (float)y, (float)w, (float)h };
+      SDL_RenderTexture(st_sw_renderer, texture, NULL, &dst);
+      SDL_DestroyTexture(texture);
+    }
 }
 
 void platform_overlay_end(void)
@@ -715,7 +618,7 @@ log_window(const char* where)
       Uint32 flags = SDL_GetWindowFlags(st_window);
       SDL_GetWindowPosition(st_window, &x, &y);
       SDL_GetWindowSize(st_window, &w, &h);
-      SDL_GL_GetDrawableSize(st_window, &dw, &dh);
+      SDL_GetWindowSizeInPixels(st_window, &dw, &dh);
       st_vlog("[video]   id=%u flags=0x%x pos=%d,%d size=%dx%d",
               (unsigned)SDL_GetWindowID(st_window), (unsigned)flags,
               x, y, w, h);
@@ -743,18 +646,6 @@ bool platform_video_init(bool fullscreen, bool opengl)
 
   platform_video_shutdown();
 
-#ifdef USE_GLES2
-  /* X11's default GLX path often cannot create a real ES context; force EGL
-     so PROFILE_ES is honored (Mesa). Harmless on Wayland/Android. */
-#ifdef SDL_HINT_VIDEO_X11_FORCE_EGL
-  SDL_SetHint(SDL_HINT_VIDEO_X11_FORCE_EGL, "1");
-#endif
-#ifdef SDL_HINT_OPENGL_ES_DRIVER
-  /* Prefer a native GLES library when SDL has a choice. */
-  SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
-#endif
-#endif
-
   /* Prefer real SDL_FINGER* multitouch over a synthetic single mouse
      stream (needed for side-panel two-thumb chords). Re-asserted when
      touch controls are enabled. */
@@ -764,19 +655,6 @@ bool platform_video_init(bool fullscreen, bool opengl)
 #ifdef SDL_HINT_MOUSE_TOUCH_EVENTS
   SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 #endif
-
-  if (SDL_InitSubSystem(SDL_INIT_VIDEO) < 0)
-    {
-      fprintf(stderr, "Error: SDL_InitSubSystem(VIDEO): %s\n", SDL_GetError());
-      SDL_Log("platform_video_init failed: %s", SDL_GetError());
-      return false;
-    }
-
-  {
-    int img_flags = IMG_INIT_PNG | IMG_INIT_JPG;
-    if ((IMG_Init(img_flags) & img_flags) != img_flags)
-      fprintf(stderr, "Warning: IMG_Init: %s\n", IMG_GetError());
-  }
 
   use_fullscreen = fullscreen;
 #ifdef __EMSCRIPTEN__
@@ -798,17 +676,15 @@ bool platform_video_init(bool fullscreen, bool opengl)
       SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 #ifdef USE_GLES2
       /* OpenGL ES 2.0 — required on Android; optional on desktop Linux. */
-#ifdef SDL_GL_CONTEXT_PROFILE_MASK
       SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-#endif
+
       SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
       SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 #else
       /* Desktop compatibility context for immediate-mode GL (glBegin, etc.). */
-#ifdef SDL_GL_CONTEXT_PROFILE_MASK
       SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
                           SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
-#endif
+
 #endif
 
       VLOG("[video] CreateWindow OPENGL%s fullscreen=%d %dx%d\n",
@@ -860,7 +736,7 @@ bool platform_video_init(bool fullscreen, bool opengl)
 #endif
                 if (!gl_ok)
                   {
-                    SDL_GL_DeleteContext(st_gl_context);
+                    SDL_GL_DestroyContext(st_gl_context);
                     st_gl_context = NULL;
                     SDL_FreeSurface(screen);
                     screen = NULL;
@@ -929,8 +805,8 @@ bool platform_video_init(bool fullscreen, bool opengl)
     /* Fixed 640×480 backbuffer + SDL_Renderer present for all software builds.
        Do not mix SDL_GetWindowSurface with a renderer on the same window —
        CreateRenderer then fails with "Parameter 'renderer' is invalid". */
-    st_backbuffer = SDL_CreateRGBSurfaceWithFormat(
-        0, ST_SCREEN_W, ST_SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
+    st_backbuffer = SDL_CreateSurface(
+        ST_SCREEN_W, ST_SCREEN_H, SDL_PIXELFORMAT_ARGB8888);
     if (!st_backbuffer)
       {
         fprintf(stderr, "Error: software backbuffer: %s\n", SDL_GetError());
@@ -943,7 +819,7 @@ bool platform_video_init(bool fullscreen, bool opengl)
       }
     screen = st_backbuffer;
     SDL_FillRect(st_backbuffer, NULL,
-                 SDL_MapRGB(st_backbuffer->format, 0, 0, 0));
+                 SDL_MapSurfaceRGB(st_backbuffer, 0, 0, 0));
     software_present();
     log_window("software ready");
   }
@@ -979,7 +855,7 @@ void platform_present(bool /*full_update*/)
   if (use_gl && st_window)
     {
       int ww = ST_SCREEN_W, wh = ST_SCREEN_H;
-      SDL_GL_GetDrawableSize(st_window, &ww, &wh);
+      SDL_GetWindowSizeInPixels(st_window, &ww, &wh);
       st_update_letterbox(ww, wh);
 #ifdef USE_GLES2
       /* Scale the 640×480 FBO into the letterbox (filter from option). */
@@ -1018,11 +894,12 @@ void platform_video_shutdown(void)
 #ifdef USE_GLES2
   gles2_renderer_shutdown();
 #else
-  desktop_gl_fbo_shutdown();
+  if (st_gl_context)
+    desktop_gl_fbo_shutdown();
 #endif
   if (st_gl_context)
     {
-      SDL_GL_DeleteContext(st_gl_context);
+      SDL_GL_DestroyContext(st_gl_context);
       st_gl_context = NULL;
     }
 #endif
@@ -1048,12 +925,11 @@ void platform_video_shutdown(void)
       st_window = NULL;
     }
   screen = NULL;
-  /* Do not IMG_Quit here — video may re-init while surfaces still exist. */
 }
 
 const char* platform_name(void)
 {
-  return "SDL2";
+  return "SDL3";
 }
 
 void platform_set_icon(SDL_Surface* icon)

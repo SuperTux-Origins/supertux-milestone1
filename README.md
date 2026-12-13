@@ -6,7 +6,7 @@ This tree is the **Milestone 1** (0.1.x-era) game, kept close to the original de
 
 ## What’s new in this port
 
-- **SDL2** backend (SDL 1.2 still available)
+- **SDL3** backend (SDL 1.2 still available)
 - **OpenGL ES 2.0** path for mobile / embedded GPUs
 - **On-screen touch controls** on Android (fixed layout; independent of keyboard remaps)
 - **Android Back** treated like Escape in menus and gameplay
@@ -38,20 +38,20 @@ supertux-milestone1 --help
 From the repo root (with [Nix](https://nixos.org/) and flakes enabled):
 
 ```bash
-# Desktop — SDL2 (default)
-nix build .#supertux-milestone1-sdl2
+# Desktop — SDL3 (default)
+nix build .#supertux-milestone1-sdl3
 # or: nix build
 
 # Desktop — SDL 1.2
 nix build .#supertux-milestone1-sdl1
 
-# Desktop — SDL2 + OpenGL ES 2.0
-nix build .#supertux-milestone1-sdl2-gles2
+# Desktop — SDL3 + OpenGL ES 2.0
+nix build .#supertux-milestone1-sdl3-gles2
 
 # Dev shells (same names as packages)
-nix develop                                  # SDL2
+nix develop                                  # SDL3
 nix develop .#supertux-milestone1-sdl1
-nix develop .#supertux-milestone1-sdl2-gles2
+nix develop .#supertux-milestone1-sdl3-gles2
 ```
 
 The binary is `result/bin/supertux-milestone1`.
@@ -78,7 +78,7 @@ nix build .#supertux-milestone1-r36s              # aarch64 binary (ArkOS sysroo
 nix build .#supertux-milestone1-r36s-portmaster   # Ports tree for /roms/ports/
 ```
 
-**Controls:** the SDL2 build needs an **SDL GameController** mapping. On the
+**Controls:** the SDL3 build needs an **SDL gamepad** mapping. On the
 R36S, launch via the PortMaster `.sh` (sources `control.txt`) or export
 `SDL_GAMECONTROLLERCONFIG` for the GO-Super Gamepad — otherwise the pad stays
 joystick-only and input will not work. Details: `mk/r36s/CROSSCOMPILE.md`.
@@ -86,11 +86,15 @@ joystick-only and input will not work. Details: `mk/r36s/CROSSCOMPILE.md`.
 ## CMake (without Nix)
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_SDL2=ON
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_SDL3=ON
 cmake --build build
 ```
 
-Useful options: `ENABLE_SOUND`, `ENABLE_OPENGL`, `ENABLE_GLES2`, `ENABLE_SDL2`.
+Desktop builds use SDL3, SDL3_image, SDL3_mixer (with MOD and Vorbis),
+zlib and OpenGL. For SDL 1.2 with SDL_image and SDL_mixer, configure
+with `-DENABLE_SDL3=OFF`. GP2X and Wiz select this backend automatically.
+
+Useful options: `ENABLE_SOUND`, `ENABLE_OPENGL`, `ENABLE_GLES2`, `ENABLE_SDL3`.
 
 ## Project home
 
@@ -110,7 +114,7 @@ nix run .#supertux-milestone1-wasm    # local HTTP server + open browser
 ```
 
 Also: `nix build .#wasm-sdl-libs` and `nix build .#wasm-zlib-libs` for the
-static dependency prefixes. The game uses SDL2 + GLES2/WebGL, preloads `data/`
+static dependency prefixes. The game uses SDL3 + GLES2/WebGL, preloads `data/`
 into MEMFS at `/data`, and stores config/saves in IDBFS under `/home/web_user`.
-Sound is off by default; the level editor is not offered in the web build.
+Sound is enabled in the flake package and the level editor is not offered in the web build.
 

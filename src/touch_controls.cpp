@@ -17,7 +17,7 @@
 #include "game_file.h"
 #include "menu.h"
 
-#include "SDL_image.h"
+#include "platform_config.h"
 
 #include <string.h>
 #include <string>
@@ -39,7 +39,7 @@ struct TcButton {
   int x, y, w, h;
   bool held;
   bool prev_held;
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   SDL_FingerID finger;
 #else
   int finger;
@@ -69,7 +69,7 @@ static int tc_scheme = 0;
  *   Right inner = walk right + run; right outer = walk right
  * Chord (both sides held) = Jump; run if either finger is on a run strip.
  * Center of the screen stays free for menu/mouse clicks. */
-#ifdef USE_SDL2
+#ifdef USE_SDL3
 static SDL_FingerID tc_side_left_finger = (SDL_FingerID)-1;
 static SDL_FingerID tc_side_right_finger = (SDL_FingerID)-1;
 #else
@@ -229,7 +229,7 @@ void touch_controls_set_enabled(bool enabled)
   tc_enabled = enabled;
   if (enabled)
     {
-#ifdef USE_SDL2
+#ifdef USE_SDL3
       /* Real multitouch requires FINGER* events. Default SDL synthesizes a
          single mouse stream from the primary touch, which overwrites our
          side-panel finger ids and breaks chord (jump while running). */
@@ -299,7 +299,7 @@ void touch_controls_reset(void)
   tc_side_left_run = false;
   tc_side_right_run = false;
   tc_side_walk_dir = 0;
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   tc_side_left_finger = (SDL_FingerID)-1;
   tc_side_right_finger = (SDL_FingerID)-1;
 #else
@@ -499,7 +499,7 @@ tc_event_to_window(float fx, float fy, int* wx, int* wy)
   *wy = (int)(fy * (float)wh + 0.5f);
 }
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
 typedef SDL_FingerID TcFingerId;
 #else
 typedef int TcFingerId;
@@ -921,16 +921,16 @@ tc_sides_assign(TcFingerId finger, int wx, int wy, bool is_down)
 static bool
 tc_sides_event(const SDL_Event& event)
 {
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   switch (event.type)
     {
-    case SDL_FINGERDOWN:
+    case SDL_EVENT_FINGER_DOWN:
       {
         int wx, wy;
         tc_event_to_window(event.tfinger.x, event.tfinger.y, &wx, &wy);
         if (tc_hit_raw(wx, wy) == TC_MENU)
           {
-            tc_press(TC_MENU, event.tfinger.fingerId);
+            tc_press(TC_MENU, event.tfinger.fingerID);
             return true;
           }
         /* Centre Up/Down (worldmap) — before side strips. */
@@ -938,50 +938,50 @@ tc_sides_event(const SDL_Event& event)
           int hit = tc_hit_raw(wx, wy);
           if (hit == TC_UP || hit == TC_DOWN)
             {
-              tc_press(hit, event.tfinger.fingerId);
+              tc_press(hit, event.tfinger.fingerID);
               return true;
             }
         }
         /* Only consume presses that land on a side strip; centre passes
            through for menu / mouse clicks. */
-        return tc_sides_assign(event.tfinger.fingerId, wx, wy, true);
+        return tc_sides_assign(event.tfinger.fingerID, wx, wy, true);
       }
-    case SDL_FINGERMOTION:
+    case SDL_EVENT_FINGER_MOTION:
       {
         int wx, wy;
         tc_event_to_window(event.tfinger.x, event.tfinger.y, &wx, &wy);
         if (tc_btn[TC_MENU].has_finger
-            && tc_btn[TC_MENU].finger == event.tfinger.fingerId)
+            && tc_btn[TC_MENU].finger == event.tfinger.fingerID)
           {
-            tc_move_finger(event.tfinger.fingerId, wx, wy);
+            tc_move_finger(event.tfinger.fingerID, wx, wy);
             return true;
           }
-        if ((tc_btn[TC_UP].has_finger && tc_btn[TC_UP].finger == event.tfinger.fingerId)
-            || (tc_btn[TC_DOWN].has_finger && tc_btn[TC_DOWN].finger == event.tfinger.fingerId))
+        if ((tc_btn[TC_UP].has_finger && tc_btn[TC_UP].finger == event.tfinger.fingerID)
+            || (tc_btn[TC_DOWN].has_finger && tc_btn[TC_DOWN].finger == event.tfinger.fingerID))
           {
-            tc_move_finger(event.tfinger.fingerId, wx, wy);
+            tc_move_finger(event.tfinger.fingerID, wx, wy);
             return true;
           }
-        if (event.tfinger.fingerId == tc_side_left_finger
-            || event.tfinger.fingerId == tc_side_right_finger)
-          return tc_sides_assign(event.tfinger.fingerId, wx, wy, false);
+        if (event.tfinger.fingerID == tc_side_left_finger
+            || event.tfinger.fingerID == tc_side_right_finger)
+          return tc_sides_assign(event.tfinger.fingerID, wx, wy, false);
       }
       break;
-    case SDL_FINGERUP:
+    case SDL_EVENT_FINGER_UP:
       {
         if (tc_btn[TC_MENU].has_finger
-            && tc_btn[TC_MENU].finger == event.tfinger.fingerId)
+            && tc_btn[TC_MENU].finger == event.tfinger.fingerID)
           {
-            tc_release_finger(event.tfinger.fingerId);
+            tc_release_finger(event.tfinger.fingerID);
             return true;
           }
-        if ((tc_btn[TC_UP].has_finger && tc_btn[TC_UP].finger == event.tfinger.fingerId)
-            || (tc_btn[TC_DOWN].has_finger && tc_btn[TC_DOWN].finger == event.tfinger.fingerId))
+        if ((tc_btn[TC_UP].has_finger && tc_btn[TC_UP].finger == event.tfinger.fingerID)
+            || (tc_btn[TC_DOWN].has_finger && tc_btn[TC_DOWN].finger == event.tfinger.fingerID))
           {
-            tc_release_finger(event.tfinger.fingerId);
+            tc_release_finger(event.tfinger.fingerID);
             return true;
           }
-        if (event.tfinger.fingerId == tc_side_left_finger)
+        if (event.tfinger.fingerID == tc_side_left_finger)
           {
             tc_side_left_down = false;
             tc_side_left_run = false;
@@ -989,7 +989,7 @@ tc_sides_event(const SDL_Event& event)
             tc_sides_recompute();
             return true;
           }
-        if (event.tfinger.fingerId == tc_side_right_finger)
+        if (event.tfinger.fingerID == tc_side_right_finger)
           {
             tc_side_right_down = false;
             tc_side_right_run = false;
@@ -1004,7 +1004,7 @@ tc_sides_event(const SDL_Event& event)
        mouse is accepted only when the system reports no touch devices. */
     case SDL_MOUSEBUTTONDOWN:
       if (event.button.button == SDL_BUTTON_LEFT
-          && SDL_GetNumTouchDevices() == 0)
+          && st_touch_count() == 0)
         {
           int x = event.button.x, y = event.button.y;
           if (tc_hit_raw(x, y) == TC_MENU)
@@ -1017,7 +1017,7 @@ tc_sides_event(const SDL_Event& event)
       break;
     case SDL_MOUSEBUTTONUP:
       if (event.button.button == SDL_BUTTON_LEFT
-          && SDL_GetNumTouchDevices() == 0)
+          && st_touch_count() == 0)
         {
           if (tc_btn[TC_MENU].has_finger && tc_btn[TC_MENU].finger == (TcFingerId)-1)
             {
@@ -1041,7 +1041,7 @@ tc_sides_event(const SDL_Event& event)
         }
       break;
     case SDL_MOUSEMOTION:
-      if (SDL_GetNumTouchDevices() == 0
+      if (st_touch_count() == 0
           && (event.motion.state & SDL_BUTTON(SDL_BUTTON_LEFT))
           && (tc_side_left_down || tc_side_right_down))
         return tc_sides_assign((TcFingerId)-1, event.motion.x, event.motion.y, false);
@@ -1065,43 +1065,43 @@ bool touch_controls_event(const SDL_Event& event)
     return tc_sides_event(event);
 
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   switch (event.type)
     {
-    case SDL_FINGERDOWN:
+    case SDL_EVENT_FINGER_DOWN:
       {
         int wx, wy;
         tc_event_to_window(event.tfinger.x, event.tfinger.y, &wx, &wy);
         int hit = tc_hit(wx, wy);
         if (hit >= 0)
           {
-            tc_press(hit, event.tfinger.fingerId);
+            tc_press(hit, event.tfinger.fingerID);
             return true;
           }
       }
       break;
-    case SDL_FINGERUP:
+    case SDL_EVENT_FINGER_UP:
       {
         bool owned = false;
         for (int i = 0; i < TC_COUNT; ++i)
-          if (tc_btn[i].has_finger && tc_btn[i].finger == event.tfinger.fingerId)
+          if (tc_btn[i].has_finger && tc_btn[i].finger == event.tfinger.fingerID)
             owned = true;
-        tc_release_finger(event.tfinger.fingerId);
+        tc_release_finger(event.tfinger.fingerID);
         if (owned)
           return true;
       }
       break;
-    case SDL_FINGERMOTION:
+    case SDL_EVENT_FINGER_MOTION:
       {
         int wx, wy;
         tc_event_to_window(event.tfinger.x, event.tfinger.y, &wx, &wy);
         bool owned = false;
         for (int i = 0; i < TC_COUNT; ++i)
-          if (tc_btn[i].has_finger && tc_btn[i].finger == event.tfinger.fingerId)
+          if (tc_btn[i].has_finger && tc_btn[i].finger == event.tfinger.fingerID)
             owned = true;
         if (owned || tc_hit(wx, wy) >= 0)
           {
-            tc_move_finger(event.tfinger.fingerId, wx, wy);
+            tc_move_finger(event.tfinger.fingerID, wx, wy);
             return true;
           }
       }
@@ -1464,7 +1464,7 @@ tc_inject_menu_key(Menu* menu, SDLKey key)
   SDL_Event syn;
   memset(&syn, 0, sizeof(syn));
   syn.type = SDL_KEYDOWN;
-  syn.key.keysym.sym = key;
+  st_set_key(syn, key);
   menu->event(syn);
 }
 
@@ -1498,20 +1498,20 @@ bool touch_controls_process_event(SDL_Event& event, bool* want_escape)
       else if (!ate)
         {
           menu->event(event);
-#ifdef USE_SDL2
+#ifdef USE_SDL3
           /* Menu only handles mouse. Touch→mouse is off for gameplay
              multitouch; translate FINGER* here. On DOWN, send MOTION first
              so active_item matches the tap (otherwise HIT uses a stale row). */
-          if (event.type == SDL_FINGERDOWN
-              || event.type == SDL_FINGERUP
-              || event.type == SDL_FINGERMOTION)
+          if (event.type == SDL_EVENT_FINGER_DOWN
+              || event.type == SDL_EVENT_FINGER_UP
+              || event.type == SDL_EVENT_FINGER_MOTION)
             {
               int wx = 0, wy = 0;
               tc_event_to_window(event.tfinger.x, event.tfinger.y, &wx, &wy);
               SDL_Event syn;
               memset(&syn, 0, sizeof(syn));
-              if (event.type == SDL_FINGERMOTION
-                  || event.type == SDL_FINGERDOWN)
+              if (event.type == SDL_EVENT_FINGER_MOTION
+                  || event.type == SDL_EVENT_FINGER_DOWN)
                 {
                   syn.type = SDL_MOUSEMOTION;
                   syn.motion.x = wx;
@@ -1521,17 +1521,16 @@ bool touch_controls_process_event(SDL_Event& event, bool* want_escape)
                   syn.motion.state = 0;
                   menu->event(syn);
                 }
-              if (event.type == SDL_FINGERDOWN
-                  || event.type == SDL_FINGERUP)
+              if (event.type == SDL_EVENT_FINGER_DOWN
+                  || event.type == SDL_EVENT_FINGER_UP)
                 {
                   memset(&syn, 0, sizeof(syn));
-                  syn.type = (event.type == SDL_FINGERDOWN)
+                  syn.type = (event.type == SDL_EVENT_FINGER_DOWN)
                              ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
                   syn.button.button = SDL_BUTTON_LEFT;
                   syn.button.x = wx;
                   syn.button.y = wy;
-                  syn.button.state = (event.type == SDL_FINGERDOWN)
-                                   ? SDL_PRESSED : SDL_RELEASED;
+                  syn.button.down = (event.type == SDL_EVENT_FINGER_DOWN);
                   menu->event(syn);
                 }
             }

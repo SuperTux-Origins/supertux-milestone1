@@ -24,21 +24,3 @@ require_env() {
     fi
   done
 }
-
-# Resolve SDL2 lib/include from PREFIX or SDL_PREFIX.
-sdl2_paths_from_prefix() {
-  local p="$1"
-  if [ -f "$p/lib/libSDL2.a" ]; then
-    SDL2_LIB="$p/lib/libSDL2.a"
-  else
-    echo "error: libSDL2.a not found under $p/lib" >&2
-    exit 1
-  fi
-  if [ -f "$p/include/SDL2/SDL.h" ]; then
-    SDL2_INC="$p/include/SDL2"
-  elif [ -f "$p/include/SDL.h" ]; then
-    SDL2_INC="$p/include"
-  else
-    SDL2_INC="$p/include/SDL2"
-  fi
-}

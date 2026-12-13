@@ -2,13 +2,13 @@ SuperTux Milestone 1 — R36S / ArkOS (sysroot-linked)
 ====================================================
 
 Binary: bin/supertux-milestone1
-  SDL2 + GLES2, linked against the ArkOS aarch64 sysroot.
+  SDL3 + GLES2, linked against the ArkOS aarch64 sysroot.
 
-Deploy the binary + share/supertux-milestone1 data to the device.
+Deploy bin/, lib/ and share/ together. Run the launcher under share/supertux-milestone1/.
 
 Controls (important)
 --------------------
-SDL2 only opens SDL GameController devices. The R36S GO-Super Gamepad is
+SDL3 only opens mapped gamepad devices. The R36S GO-Super Gamepad is
 often joystick-only unless SDL_GAMECONTROLLERCONFIG is set.
 
   Preferred: nix build .#supertux-milestone1-r36s-portmaster

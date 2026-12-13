@@ -11,7 +11,7 @@
 #   ./package-portmaster.sh
 #
 # Required env:
-#   R36S_PKG        - prefix with bin/supertux-milestone1 and share/supertux-milestone1/
+#   R36S_PKG        - prefix with lib/libSDL3.so.0, bin/supertux-milestone1 and share/supertux-milestone1/
 #   OUT             - output directory (created)
 #   VERSION         - version string (substituted into port.json)
 #   SCREENSHOT_SRC  - PNG used as screenshot.png / cover.png (must exist)
@@ -74,6 +74,7 @@ install -m755 "$BIN" "$gamedir/supertux-milestone1"
 
 # Game data (CMake DATA_PREFIX was share/supertux-milestone1).
 cp -a "$DATA_SRC/." "$gamedir/data/"
+install -Dm755 "$R36S_PKG/lib/libSDL3.so.0" "$gamedir/libs/libSDL3.so.0"
 chmod -R u+w "$gamedir/data" || true
 rm -f "$gamedir/data/supertux-milestone1.sh" \
       "$gamedir/data/README-R36S.txt" 2>/dev/null || true

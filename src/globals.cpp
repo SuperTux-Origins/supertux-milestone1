@@ -38,16 +38,16 @@ JoystickKeymap::JoystickKeymap()
 
 JoystickKeymap joystick_keymap;
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
 GameControllerKeymap::GameControllerKeymap()
 {
-  jump     = SDL_CONTROLLER_BUTTON_A;
-  fire     = SDL_CONTROLLER_BUTTON_B;
-  duck     = SDL_CONTROLLER_BUTTON_DPAD_DOWN;
-  left     = SDL_CONTROLLER_BUTTON_DPAD_LEFT;
-  right    = SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
-  up       = SDL_CONTROLLER_BUTTON_DPAD_UP;
-  menu     = SDL_CONTROLLER_BUTTON_START;
+  jump     = SDL_GAMEPAD_BUTTON_SOUTH;
+  fire     = SDL_GAMEPAD_BUTTON_EAST;
+  duck     = SDL_GAMEPAD_BUTTON_DPAD_DOWN;
+  left     = SDL_GAMEPAD_BUTTON_DPAD_LEFT;
+  right    = SDL_GAMEPAD_BUTTON_DPAD_RIGHT;
+  up       = SDL_GAMEPAD_BUTTON_DPAD_UP;
+  menu     = SDL_GAMEPAD_BUTTON_START;
   analog_dead_zone = 16000;
 }
 GameControllerKeymap gamecontroller_keymap;
@@ -95,7 +95,7 @@ void st_log(const char* fmt, ...)
 #ifdef __EMSCRIPTEN__
   /* stdout → Module.print / console.log. stderr+SDL_Log look like errors. */
   printf("%s\n", buf);
-#elif defined(USE_SDL2)
+#elif defined(USE_SDL3)
   SDL_Log("%s", buf);
 #else
   fputs(buf, stderr);
@@ -127,8 +127,8 @@ bool launch_leveleditor_mode = false;
 /* Config dir (XDG_CONFIG_HOME/...) and save/state dir (XDG_STATE_HOME/...). */
 char *st_dir, *st_save_dir;
 
-#ifdef USE_SDL2
-SDL_GameController* game_controller = 0;
+#ifdef USE_SDL3
+SDL_Gamepad* game_controller = 0;
 #else
 SDL_Joystick * js;
 #endif
@@ -154,8 +154,8 @@ int wait_for_event(SDL_Event& event,unsigned int min_delay, unsigned int max_del
           if (event.type == SDL_KEYDOWN
               || event.type == SDL_JOYBUTTONDOWN
               || event.type == SDL_MOUSEBUTTONDOWN
-#ifdef USE_SDL2
-              || event.type == SDL_FINGERDOWN
+#ifdef USE_SDL3
+              || event.type == SDL_EVENT_FINGER_DOWN
 #endif
              )
             return 1;
@@ -196,8 +196,8 @@ int wait_for_event(SDL_Event& event,unsigned int min_delay, unsigned int max_del
                   return 1;
                 }
               else if (event.type == SDL_JOYBUTTONDOWN
-#ifdef USE_SDL2
-                       || event.type == SDL_CONTROLLERBUTTONDOWN
+#ifdef USE_SDL3
+                       || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN
 #endif
                       )
                 {
@@ -209,8 +209,8 @@ int wait_for_event(SDL_Event& event,unsigned int min_delay, unsigned int max_del
                   /* Mouse button - skip intro: */
                   return 1;
                 }
-#ifdef USE_SDL2
-              else if (event.type == SDL_FINGERDOWN)
+#ifdef USE_SDL3
+              else if (event.type == SDL_EVENT_FINGER_DOWN)
                 {
                   /* Touch - skip intro: */
                   return 1;

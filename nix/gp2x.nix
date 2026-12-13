@@ -207,7 +207,7 @@ int main(){return 0;}' > /tmp/t.cpp
           -DCMAKE_BUILD_TYPE=Release \
           -DENABLE_GP2X=ON \
           -DENABLE_RES320X240=ON \
-          -DENABLE_SDL2=OFF \
+          -DENABLE_SDL3=OFF \
           -DENABLE_OPENGL=OFF \
           -DENABLE_GLES2=OFF \
           -DENABLE_SOUND=OFF \

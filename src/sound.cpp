@@ -40,7 +40,7 @@ const char * soundfilenames[NUM_SOUNDS] = {
                                     };
 
 
-#include <SDL_mixer.h>
+#include "platform_config.h"
 
 #ifndef GP2X
 Mix_Chunk * sounds[NUM_SOUNDS];
@@ -52,35 +52,57 @@ static SAMPLE *chunk[NUM_SOUNDS];
 static int chunkFlag[NUM_SOUNDS];
 #endif
 
+#ifdef USE_SDL3
+MIX_Mixer* st_mixer = NULL;
+static MIX_Track* music_track;
+static MIX_Track* effects[8];
+
+void st_halt_music()
+{
+  if (music_track)
+    MIX_StopTrack(music_track, 0);
+}
+
+void st_play_music(MIX_Audio* music, int loops)
+{
+  SDL_PropertiesID options = SDL_CreateProperties();
+  SDL_SetNumberProperty(options, MIX_PROP_PLAY_LOOPS_NUMBER, loops);
+  if (!MIX_SetTrackAudio(music_track, music) || !MIX_PlayTrack(music_track, options))
+    st_log("[music] playback failed: %s", SDL_GetError());
+  SDL_DestroyProperties(options);
+}
+#endif
+
 /* --- OPEN THE AUDIO DEVICE --- */
 
 int open_audio (int frequency, Uint16 format, int channels, int chunksize)
 {
-//  close_audio();
 #ifndef GP2X
-#ifdef USE_SDL2
-  /* SDL2_mixer: MIX_INIT_* are enum values (not #defines) — do not #ifdef them.
-     Request OGG + MOD; Milestone 1 music is mostly .mod/.xm via libxmp. */
-  {
-    int mix_flags = MIX_INIT_OGG | MIX_INIT_MOD;
-    int got = Mix_Init(mix_flags);
-    if ((got & MIX_INIT_OGG) == 0)
-      st_log("[audio] Mix_Init: OGG unavailable: %s",
-             Mix_GetError() ? Mix_GetError() : "(no error)");
-    else
-      st_log("[audio] Mix_Init: OGG ok");
-    if ((got & MIX_INIT_MOD) == 0)
-      {
-        st_log("[audio] Mix_Init: MOD FAILED: %s",
-               Mix_GetError() ? Mix_GetError() : "(no error)");
-        st_log("[audio] music uses .mod/.xm — need SDL2_mixer + libxmp in wasm libs");
-      }
-    else
-      st_log("[audio] Mix_Init: MOD ok");
-    st_log("[audio] Mix_Init flags requested=0x%x got=0x%x", mix_flags, got);
-  }
-#endif
-
+#ifdef USE_SDL3
+  if (!MIX_Init())
+    return -1;
+  SDL_AudioSpec spec = { (SDL_AudioFormat)format, channels, frequency };
+  st_mixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+  if (!st_mixer)
+    {
+      MIX_Quit();
+      return -1;
+    }
+  music_track = MIX_CreateTrack(st_mixer);
+  for (int i = 0; i < 8; ++i)
+    {
+      effects[i] = MIX_CreateTrack(st_mixer);
+      if (!effects[i] || !music_track)
+        {
+          close_audio();
+          return -2;
+        }
+    }
+  const MIX_StereoGains left = { 230.f / 255, 24.f / 255 };
+  const MIX_StereoGains right = { left.right, left.left };
+  MIX_SetTrackStereo(effects[SOUND_LEFT_SPEAKER], &left);
+  MIX_SetTrackStereo(effects[SOUND_RIGHT_SPEAKER], &right);
+#else
   if (Mix_OpenAudio( frequency, format, channels, chunksize ) < 0)
     return -1;
 
@@ -95,6 +117,7 @@ int open_audio (int frequency, Uint16 format, int channels, int chunksize)
   /* prepare the spanning effects */
   Mix_SetPanning( SOUND_LEFT_SPEAKER, 230, 24 );
   Mix_SetPanning( SOUND_RIGHT_SPEAKER, 24, 230 );
+#endif
 #else
   if (drv_oss.Name)  // Valid OSS driver
   {
@@ -148,11 +171,15 @@ void close_audio( void )
 {
 #ifndef GP2X
   if (audio_device) {
+#ifdef USE_SDL3
+    MIX_DestroyMixer(st_mixer);
+    st_mixer = NULL;
+    music_track = NULL;
+    MIX_Quit();
+#else
     Mix_UnregisterAllEffects( SOUND_LEFT_SPEAKER );
     Mix_UnregisterAllEffects( SOUND_RIGHT_SPEAKER );
     Mix_CloseAudio();
-#ifdef USE_SDL2
-    Mix_Quit();
 #endif
   }
 #else
@@ -197,7 +224,11 @@ Mix_Chunk* load_sound(const std::string& file)
   {
     SDL_RWops* rw = open_game_file(file);
     if (rw)
+#ifdef USE_SDL3
+      snd = MIX_LoadAudio_IO(st_mixer, rw, true, true);
+#else
       snd = Mix_LoadWAV_RW(rw, 1);
+#endif
   }
 
   if (snd == 0)
@@ -239,6 +270,17 @@ void play_sound(Mix_Chunk * snd, enum Sound_Speaker whichSpeaker)
   if(!audio_device || !use_sound)
     return;
 
+#ifdef USE_SDL3
+  int channel = whichSpeaker;
+  if (channel == SOUND_CENTER_SPEAKER)
+    {
+      channel = SOUND_RESERVED_CHANNELS;
+      while (channel < 8 && MIX_TrackPlaying(effects[channel]))
+        ++channel;
+    }
+  if (channel < 8 && snd && MIX_SetTrackAudio(effects[channel], snd))
+    MIX_PlayTrack(effects[channel], 0);
+#else
   Mix_PlayChannel( whichSpeaker, snd, 0);
 
   /* prepare for panning effects for next call */
@@ -252,6 +294,7 @@ void play_sound(Mix_Chunk * snd, enum Sound_Speaker whichSpeaker)
     default:  // keep the compiler happy
       break;
   }
+#endif
 }
 
 #ifdef GP2X
@@ -268,7 +311,11 @@ void play_chunk(int idx)
 
 void free_chunk(Mix_Chunk *chunk)
 {
+#ifdef USE_SDL3
+  MIX_DestroyAudio(chunk);
+#else
   Mix_FreeChunk( chunk );
+#endif
 }
 
 void sound_volume ( int vol )
@@ -278,7 +325,14 @@ void sound_volume ( int vol )
     
     if ( vol == 1 ) volume-=5;
     else if ( vol == 2 ) volume+=5;
+#ifdef USE_SDL3
+    volume = SDL_clamp(volume, 0, 128);
+    if (st_mixer)
+      for (int i = 0; i < 8; ++i)
+        MIX_SetTrackGain(effects[i], volume / 128.f);
+#else
     Mix_Volume(-1,volume);
+#endif
 #endif
 }
 #ifdef GP2X
@@ -305,8 +359,7 @@ st_emscripten_audio_pause(void)
 {
   if (!audio_device)
     return;
-  Mix_PauseMusic();
-  Mix_Pause(-1); /* all channels */
+  MIX_PauseAllTracks(st_mixer);
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE void
@@ -314,7 +367,6 @@ st_emscripten_audio_resume(void)
 {
   if (!audio_device)
     return;
-  Mix_ResumeMusic();
-  Mix_Resume(-1);
+  MIX_ResumeAllTracks(st_mixer);
 }
 #endif /* __EMSCRIPTEN__ */

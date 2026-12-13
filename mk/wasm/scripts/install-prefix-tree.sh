@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copy a build "prefix/" tree into $OUT, or create empty lib/include.
 #
-# Env: OUT required. Optional: REQUIRE_LIBS="libSDL2.a libfoo.a" — fail if missing.
+# Env: OUT required. Optional: REQUIRE_LIBS="libSDL3.a libfoo.a" — fail if missing.
 set -euo pipefail
 
 : "${OUT:?error: OUT required}"

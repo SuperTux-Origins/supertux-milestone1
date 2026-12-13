@@ -31,7 +31,7 @@ enum OptionsMenuIDs {
   MNID_SHOWFPS,
   MNID_SHOWMOUSE,
   MNID_TOUCH_SCHEME,
-  /* SDL2 GameController device picker (options_gamepad_device_menu). */
+  /* SDL3 GameController device picker (options_gamepad_device_menu). */
   MNID_GAMEPAD_NONE = 900,          /* keyboard only / close pad */
   MNID_GAMEPAD_DEVICE_BASE = 901    /* + device index 0..N-1 */
   };
@@ -239,7 +239,7 @@ extern Menu* options_keys_menu;
 extern Menu* options_joystick_menu;
 extern Menu* options_joystick_axis_menu;
 extern Menu* options_joystick_button_menu;
-#ifdef USE_SDL2
+#ifdef USE_SDL3
 extern Menu* options_gamepad_menu;
 extern Menu* options_gamepad_analog_menu;
 extern Menu* options_gamepad_device_menu;

@@ -35,8 +35,9 @@ fi
 export XDG_DATA_HOME="$CONFDIR"
 export XDG_CONFIG_HOME="$CONFDIR"
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
+export LD_LIBRARY_PATH="$GAMEDIR/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-# Native aarch64 SDL2 gamecontroller input — no gptokeyb needed.
+# Native aarch64 SDL3 gamecontroller input — no gptokeyb needed.
 pm_platform_helper "$GAMEDIR/supertux-milestone1" 2>/dev/null || true
 
 # Force on-device data + config dirs (do not use any baked-in install prefix).

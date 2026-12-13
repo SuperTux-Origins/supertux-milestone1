@@ -5,7 +5,7 @@
 #   cmake -S . -B build-wiz \
 #     -DCMAKE_TOOLCHAIN_FILE=mk/gp2x/toolchain-openwiz.cmake \
 #     -DENABLE_GP2X=ON -DENABLE_RES320X240=ON \
-#     -DENABLE_SDL2=OFF -DENABLE_OPENGL=OFF -DENABLE_SOUND=OFF \
+#     -DENABLE_SDL3=OFF -DENABLE_OPENGL=OFF -DENABLE_SOUND=OFF \
 #     -DOPENWIZ_ROOT=$OPENWIZ_ROOT
 #
 # Triple may be arm-openwiz-linux-gnu or arm-gp2xwiz-linux-gnu depending

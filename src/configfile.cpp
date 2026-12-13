@@ -128,7 +128,7 @@ void loadconfig(void)
   reader.read_int ("joystick-start", &joystick_keymap.start_button);
 #endif
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   reader.read_int ("gamecontroller-jump", &gamecontroller_keymap.jump);
   reader.read_int ("gamecontroller-fire", &gamecontroller_keymap.fire);
   reader.read_int ("gamecontroller-duck", &gamecontroller_keymap.duck);
@@ -205,7 +205,7 @@ void saveconfig (void)
       fprintf(config, "\t(joystick-start  %d)\n", joystick_keymap.start_button);
 #endif
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
       fprintf(config, "\t(gamecontroller-jump  %d)\n", gamecontroller_keymap.jump);
       fprintf(config, "\t(gamecontroller-fire  %d)\n", gamecontroller_keymap.fire);
       fprintf(config, "\t(gamecontroller-duck  %d)\n", gamecontroller_keymap.duck);

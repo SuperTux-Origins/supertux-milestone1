@@ -96,7 +96,7 @@ game_file_read(const std::string& path, std::vector<char>& out)
 
   char buf[4096];
   size_t n;
-  while ((n = SDL_RWread(rw, buf, 1, sizeof(buf))) > 0)
+  while ((n = st_read(rw, buf, sizeof(buf))) > 0)
     out.insert(out.end(), buf, buf + n);
 
   SDL_RWclose(rw);

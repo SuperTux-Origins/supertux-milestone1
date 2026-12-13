@@ -10,7 +10,6 @@
 #include <errno.h>
 #include <unistd.h>
 #include "platform_config.h"
-#include <SDL_image.h>
 #include "leveleditor.h"
 
 #include "screen.h"
@@ -1112,7 +1111,7 @@ void le_checkevents()
         switch(event.type)
         {
         case SDL_KEYDOWN:	// key pressed
-          key = event.key.keysym.sym;
+          key = st_key(event);
           switch(key)
           {
           case SDLK_ESCAPE:
@@ -1179,7 +1178,7 @@ void le_checkevents()
           }
           break;
         case SDL_KEYUP:	/* key released */
-          switch(event.key.keysym.sym)
+          switch(st_key(event))
           {
           case SDLK_LCTRL:
             fire = DOWN;

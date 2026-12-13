@@ -104,7 +104,7 @@ void Button::event(SDL_Event &event)
   if(state == BUTTON_DEACTIVE)
     return;
 
-  SDLKey key = event.key.keysym.sym;
+  SDLKey key = st_key(event);
 
   if (st_event_wheel_up(event) || st_event_wheel_down(event))
   {

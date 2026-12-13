@@ -3,10 +3,11 @@
 # Expects (set by nix/wasm.nix):
 #   APP_NAME         - binary/html basename (e.g. supertux-milestone1)
 #   SRC_DIR          - repo root (contains CMakeLists.txt + src/)
-#   SDL_WASM_LIBS    - prebuilt SDL2 (+ image) prefix (include/ + lib/)
+#   SDL_WASM_LIBS    - prebuilt SDL3 prefix (include/ + lib/)
+#   MEDIA_DIR        - SDL3_image and SDL3_mixer source tree with mk/media.cmake
 #   ZLIB_WASM_LIBS   - prebuilt static zlib prefix (libz.a + zlib.h)
 #   DATA_DIR         - optional path to data/ for --preload-file (may be absent)
-#   ENABLE_SOUND     - 0|1 (default 0; needs libSDL2_mixer.a + libxmp.a in SDL_WASM_LIBS)
+#   ENABLE_SOUND     - 0|1 (default 0; uses SDL3_mixer with libxmp)
 #   ENABLE_GLES2     - 0|1 (default 1 — WebGL via GLES2 path)
 #   CMAKE_VERBOSE    - if 1, pass --verbose to cmake --build
 #   PROJECT_VERSION_FULL - e.g. 0.1.5-dev+gabc1234 (CMake SUPERTUX_MILESTONE1_VERSION)
@@ -94,12 +95,13 @@ cmake_args=(
   -S "$SRC_DIR"
   -B build
   -DCMAKE_BUILD_TYPE=Release
-  -DENABLE_SDL2=ON
+  -DENABLE_SDL3=ON
   -DENABLE_OPENGL=ON
   -DENABLE_GLES2="$( [ "$ENABLE_GLES2" = 1 ] && echo ON || echo OFF )"
   -DENABLE_SOUND="$( [ "$ENABLE_SOUND" = 1 ] && echo ON || echo OFF )"
   -DDATA_PREFIX="/data"
-  -DSDL2_ROOT="$SDL_WASM_LIBS"
+  -DSDL3_DIR="$SDL_WASM_LIBS/lib/cmake/SDL3"
+  -DMEDIA_DIR="$MEDIA_DIR"
   -DEMSCRIPTEN_LINK_FLAGS="${LINK_FLAGS[*]} ${PRELOAD[*]}"
 )
 if [ -n "$PROJECT_VERSION_FULL" ]; then

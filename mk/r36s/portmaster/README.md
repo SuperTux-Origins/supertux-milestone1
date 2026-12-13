@@ -1,6 +1,6 @@
 ## SuperTux Milestone 1 (R36S / ArkOS)
 
-Native **aarch64** build linked against the ArkOS sysroot (SDL2 + GLES2).
+Native **aarch64** build linked against the ArkOS sysroot (SDL3 + GLES2).
 
 ### Install
 
@@ -9,11 +9,8 @@ Native **aarch64** build linked against the ArkOS sysroot (SDL2 + GLES2).
 
 ### Controls (required)
 
-This build uses **SDL2 GameController** only. The R36S built-in **GO-Super
-Gamepad** does not expose a mapping by default when the binary is started
-outside PortMaster; you will see:
-
-    Warning: Joystick(s) present but none have a gamecontroller mapping.
+This build uses SDL3 gamepads. The built-in GO-Super pad needs a mapping.
+The launcher adds the bundled SDL3 library in `libs/` to `LD_LIBRARY_PATH`.
 
 **This PortMaster launcher** sources `control.txt` (`get_controls`) so
 `SDL_GAMECONTROLLERCONFIG` is set for the device. Launch via EmulationStation

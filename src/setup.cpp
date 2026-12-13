@@ -12,7 +12,6 @@
 #include <string>
 #include "platform_config.h"
 #include "app_loop.h"
-#include <SDL_image.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
@@ -56,7 +55,6 @@
 #ifndef NOSOUND
 #include "music_manager.h"
 #include "sound.h"
-#include <SDL_mixer.h>
 #endif
 
 #include "player.h"
@@ -468,8 +466,8 @@ android_list_asset_dir(const char* asset_dir, string_list_type* out)
   char norm[PATH_MAX];
   android_asset_dir_normalize(asset_dir, norm, sizeof(norm));
 
-  JNIEnv* env = (JNIEnv*)SDL_AndroidGetJNIEnv();
-  jobject activity = (jobject)SDL_AndroidGetActivity();
+  JNIEnv* env = (JNIEnv*)SDL_GetAndroidJNIEnv();
+  jobject activity = (jobject)SDL_GetAndroidActivity();
   if (!env || !activity)
     {
       st_vlog("[data] android_list_asset_dir('%s'): no JNI env/activity\n", norm);
@@ -569,10 +567,10 @@ android_list_asset_dir(const char* asset_dir, string_list_type* out)
 static void
 android_prepare_paths(void)
 {
-  const char* internal = SDL_AndroidGetInternalStoragePath();
+  const char* internal = SDL_GetAndroidInternalStoragePath();
   if (!internal)
     {
-      st_log("Android: SDL_AndroidGetInternalStoragePath failed: %s", SDL_GetError());
+      st_log("Android: SDL_GetAndroidInternalStoragePath failed: %s", SDL_GetError());
       return;
     }
   st_log("Android: internal storage = %s", internal);
@@ -840,7 +838,7 @@ void st_menu(void)
   options_joystick_menu = new Menu();
   options_joystick_axis_menu = new Menu();
   options_joystick_button_menu = new Menu();
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   options_gamepad_menu = new Menu();
   options_gamepad_analog_menu = new Menu();
   options_gamepad_device_menu = new Menu();
@@ -910,7 +908,7 @@ void st_menu(void)
 #ifdef GP2X
   options_menu->additem(MN_GOTO,"Joystick Move Setup",0,options_joystick_axis_menu);
   options_menu->additem(MN_GOTO,"Joystick Action Setup",0,options_joystick_button_menu);
-#elif defined(USE_SDL2)
+#elif defined(USE_SDL3)
   options_menu->additem(MN_GOTO, "Gamepad Setup", 0, options_gamepad_menu);
 #else
   /* SDL1: classic joystick remap menu (populated below when use_joystick). */
@@ -935,7 +933,7 @@ void st_menu(void)
   options_keys_menu->additem(MN_HL,"",0,0);
   options_keys_menu->additem(MN_BACK,"Back",0,0);
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   /* D-Pad buttons remappable here; analog stick (LEFTX/LEFTY) + dead zone
    * live in the Analog submenu. */
   options_gamepad_menu->additem(MN_LABEL,"Gamepad Setup",0,0);
@@ -1118,7 +1116,15 @@ bool process_load_game_menu()
     }
 }
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
+struct GamepadList
+{
+  int count;
+  SDL_JoystickID* ids;
+  GamepadList() : count(0), ids(SDL_GetGamepads(&count)) {}
+  ~GamepadList() { SDL_free(ids); }
+};
+
 void
 update_gamepad_device_menu(void)
 {
@@ -1131,16 +1137,14 @@ update_gamepad_device_menu(void)
   options_gamepad_device_menu->additem(MN_LABEL, "Select Controller", 0, 0);
   options_gamepad_device_menu->additem(MN_HL, "", 0, 0);
 
-  int njoy = SDL_NumJoysticks();
+  GamepadList pads;
+  int njoy = pads.count;
   int listed = 0;
   for (int i = 0; i < njoy; ++i)
     {
-      if (!SDL_IsGameController(i))
-        continue;
-
-      const char* name = SDL_GameControllerNameForIndex(i);
+      const char* name = SDL_GetGamepadNameForID(pads.ids[i]);
       char line[160];
-      int active = (game_controller && use_joystick && joystick_num == i);
+      int active = (game_controller && use_joystick && SDL_GetGamepadID(game_controller) == pads.ids[i]);
       snprintf(line, sizeof(line), "%s[%d] %s",
                active ? "* " : "  ",
                i, name ? name : "(unnamed)");
@@ -1176,7 +1180,7 @@ st_gamepad_select(int device_index)
 {
   if (game_controller)
     {
-      SDL_GameControllerClose(game_controller);
+      SDL_CloseGamepad(game_controller);
       game_controller = NULL;
     }
   use_joystick = false;
@@ -1190,8 +1194,9 @@ st_gamepad_select(int device_index)
       return;
     }
 
-  int njoy = SDL_NumJoysticks();
-  if (device_index >= njoy || !SDL_IsGameController(device_index))
+  GamepadList pads;
+  int njoy = pads.count;
+  if (device_index >= njoy)
     {
       fprintf(stderr, "Warning: Game controller index %d unavailable.\n",
               device_index);
@@ -1200,7 +1205,7 @@ st_gamepad_select(int device_index)
       return;
     }
 
-  game_controller = SDL_GameControllerOpen(device_index);
+  game_controller = SDL_OpenGamepad(pads.ids[device_index]);
   if (!game_controller)
     {
       fprintf(stderr, "Warning: Could not open game controller %d.\n"
@@ -1211,13 +1216,11 @@ st_gamepad_select(int device_index)
       return;
     }
 
-  SDL_GameControllerEventState(SDL_ENABLE);
-  SDL_JoystickEventState(SDL_ENABLE);
   joystick_num = device_index;
   use_joystick = true;
   if (verbose_mode)
     {
-      const char* name = SDL_GameControllerName(game_controller);
+      const char* name = SDL_GetGamepadName(game_controller);
       st_vlog("[pad] select: opened index %d \"%s\"\n",
               device_index, name ? name : "(unnamed)");
     }
@@ -1237,7 +1240,7 @@ void process_options_menu(void)
         touch_controls_set_scheme(1);
       return;
     }
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   {
     static Menu* last_options_cur = 0;
     Menu* cur = Menu::current();
@@ -1329,7 +1332,7 @@ void st_general_setup(void)
   seticon();
 #endif
 
-  /* Unicode for menu text fields (SDL1). On SDL2, call SDL_StartTextInput
+  /* Unicode for menu text fields (SDL1). On SDL3, call SDL_StartTextInput
      only while a text/num field is active — starting it at launch shows the
      Android soft keyboard and system bars. */
   SDL_EnableUNICODE(1);
@@ -1416,7 +1419,7 @@ void st_general_free(void)
   delete options_joystick_button_menu;
   delete options_joystick_axis_menu;
   delete options_joystick_menu;
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   delete options_gamepad_device_menu;
   delete options_gamepad_analog_menu;
   delete options_gamepad_menu;
@@ -1442,8 +1445,12 @@ void st_video_setup(void)
 #ifndef NOSOUND
   if (audio_device)
     {
+#ifdef USE_SDL3
+      MIX_StopAllTracks(st_mixer, 0);
+#else
       Mix_HaltMusic();
       Mix_HaltChannel(-1);
+#endif
     }
 #endif
 
@@ -1532,7 +1539,7 @@ void st_print_init_status(void)
   st_vlog("    display    %dx%d  fullscreen=%s\n",
           screen ? screen->w : 0, screen ? screen->h : 0,
           use_fullscreen ? "yes" : "no");
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   st_vlog("    SDL video  %s\n",
           SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "(none)");
 #else
@@ -1547,8 +1554,8 @@ void st_print_init_status(void)
   /* Compile-time feature flags */
   st_vlog("------------------------------------------------------\n");
   st_vlog("  features (compile-time)\n");
-#ifdef USE_SDL2
-  st_vlog("    SDL2            built-in\n");
+#ifdef USE_SDL3
+  st_vlog("    SDL3            built-in\n");
 #else
   st_vlog("    SDL 1.2         built-in\n");
 #endif
@@ -1603,9 +1610,9 @@ void st_print_init_status(void)
   if (use_joystick)
     {
       const char* name = NULL;
-#ifdef USE_SDL2
+#ifdef USE_SDL3
       if (game_controller)
-        name = SDL_GameControllerName(game_controller);
+        name = SDL_GetGamepadName(game_controller);
 #else
       name = SDL_JoystickName(joystick_num);
 #endif
@@ -1645,8 +1652,8 @@ void st_video_setup_gl(void)
 
 void st_joystick_setup(void)
 {
-#ifdef USE_SDL2
-  /* SDL2: SDL_GameController only (standard layout). Raw SDL_Joystick is SDL1. */
+#ifdef USE_SDL3
+  /* SDL3: SDL_Gamepad only (standard layout). Raw SDL_Joystick is SDL1. */
   use_joystick = true;
   game_controller = NULL;
 
@@ -1656,7 +1663,7 @@ void st_joystick_setup(void)
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 #endif
 
-  if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) < 0)
+  if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
     {
       fprintf(stderr, "Warning: I could not initialize game controllers!\n"
               "The Simple DirectMedia error that occured was:\n"
@@ -1668,51 +1675,28 @@ void st_joystick_setup(void)
       return;
     }
 
-  int njoy = SDL_NumJoysticks();
+  GamepadList pads;
+  int njoy = pads.count;
   if (verbose_mode)
     {
-      st_vlog("[pad] SDL_NumJoysticks() = %d (prefer index %d)\n",
+      st_vlog("[pad] SDL_GetGamepads count = %d (prefer index %d)\n",
               njoy, joystick_num);
       for (int i = 0; i < njoy; ++i)
         {
-          const char* name = SDL_IsGameController(i)
-            ? SDL_GameControllerNameForIndex(i)
-            : SDL_JoystickNameForIndex(i);
-          st_vlog("[pad]   [%d] %s \"%s\"\n", i,
-                  SDL_IsGameController(i) ? "controller" : "joystick-only",
+          const char* name = SDL_GetGamepadNameForID(pads.ids[i]);
+          st_vlog("[pad]   [%d] controller \"%s\"\n", i,
                   name ? name : "(unnamed)");
         }
     }
 
-  int open_idx = -1;
-  if (joystick_num >= 0 && joystick_num < njoy
-      && SDL_IsGameController(joystick_num))
-    open_idx = joystick_num;
-  else
+  if (njoy == 0)
     {
-      for (int i = 0; i < njoy; ++i)
-        {
-          if (SDL_IsGameController(i))
-            {
-              open_idx = i;
-              break;
-            }
-        }
-    }
-
-  if (open_idx < 0)
-    {
-      if (verbose_mode)
-        st_vlog("[pad] no SDL_GameController devices — skipping\n");
-      else if (njoy > 0)
-        fprintf(stderr,
-                "Warning: Joystick(s) present but none have a gamecontroller "
-                "mapping. Use a standard gamepad or add an SDL mapping.\n");
+      st_vlog("[pad] no mapped gamepads available\n");
       use_joystick = false;
       return;
     }
-
-  game_controller = SDL_GameControllerOpen(open_idx);
+  const int open_idx = joystick_num >= 0 && joystick_num < njoy ? joystick_num : 0;
+  game_controller = SDL_OpenGamepad(pads.ids[open_idx]);
   if (!game_controller)
     {
       fprintf(stderr, "Warning: Could not open game controller %d.\n"
@@ -1722,16 +1706,10 @@ void st_joystick_setup(void)
       return;
     }
 
-  /* Ensure CONTROLLER* events are delivered (not only raw JOY*). Some
-     hosts/WASM builds leave the subsystem enabled but events quiet until
-     this is set explicitly. */
-  SDL_GameControllerEventState(SDL_ENABLE);
-  SDL_JoystickEventState(SDL_ENABLE);
-
   joystick_num = open_idx;
   if (verbose_mode)
     {
-      const char* name = SDL_GameControllerName(game_controller);
+      const char* name = SDL_GetGamepadName(game_controller);
       st_vlog("[pad] opened index %d \"%s\"\n",
               open_idx, name ? name : "(unnamed)");
     }
@@ -1822,7 +1800,7 @@ void st_joystick_setup(void)
 
   if (verbose_mode)
     {
-#ifdef USE_SDL2
+#ifdef USE_SDL3
       st_vlog("[pad] use_joystick=%s controller=%p\n",
               use_joystick ? "true" : "false", (void*)game_controller);
 #else
@@ -1838,10 +1816,10 @@ st_filter_event(SDL_Event& event, bool* want_escape)
   if (want_escape)
     *want_escape = false;
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   /* Always handle hot-plug here so title/wasm/editor cannot miss it. */
-  if (event.type == SDL_CONTROLLERDEVICEADDED
-      || event.type == SDL_CONTROLLERDEVICEREMOVED)
+  if (event.type == SDL_EVENT_GAMEPAD_ADDED
+      || event.type == SDL_EVENT_GAMEPAD_REMOVED)
     {
       st_gamepad_process_device_event(event);
       return true;
@@ -1851,7 +1829,7 @@ st_filter_event(SDL_Event& event, bool* want_escape)
   return touch_controls_process_event(event, want_escape);
 }
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
 static bool st_menu_btn_prev = false;
 
 bool
@@ -1859,9 +1837,9 @@ st_gamepad_menu_just_pressed(void)
 {
   if (!game_controller || !use_joystick)
     return false;
-  bool now = SDL_GameControllerGetButton(
+  bool now = SDL_GetGamepadButton(
       game_controller,
-      (SDL_GameControllerButton)gamecontroller_keymap.menu) != 0;
+      (SDL_GamepadButton)gamecontroller_keymap.menu) != 0;
   bool edge = now && !st_menu_btn_prev;
   st_menu_btn_prev = now;
   if (edge && verbose_mode)
@@ -1877,15 +1855,15 @@ st_gamepad_menu_ack(void)
      the held button so the end-of-frame poll does not re-open the root menu. */
   if (!game_controller || !use_joystick)
     return;
-  st_menu_btn_prev = SDL_GameControllerGetButton(
+  st_menu_btn_prev = SDL_GetGamepadButton(
       game_controller,
-      (SDL_GameControllerButton)gamecontroller_keymap.menu) != 0;
+      (SDL_GamepadButton)gamecontroller_keymap.menu) != 0;
 }
 
 void
 st_gamepad_process_device_event(const SDL_Event& event)
 {
-  if (event.type == SDL_CONTROLLERDEVICEADDED)
+  if (event.type == SDL_EVENT_GAMEPAD_ADDED)
     {
       if (game_controller)
         {
@@ -1893,17 +1871,20 @@ st_gamepad_process_device_event(const SDL_Event& event)
             update_gamepad_device_menu();
           return;
         }
-      int idx = event.cdevice.which;
-      if (!SDL_IsGameController(idx))
+      SDL_JoystickID idx = event.gdevice.which;
+      if (!SDL_IsGamepad(idx))
         return;
-      game_controller = SDL_GameControllerOpen(idx);
+      game_controller = SDL_OpenGamepad(idx);
       if (game_controller)
         {
           use_joystick = true;
-          joystick_num = idx;
+          GamepadList pads;
+          for (int i = 0; i < pads.count; ++i)
+            if (pads.ids[i] == idx)
+              joystick_num = i;
           if (verbose_mode)
             {
-              const char* name = SDL_GameControllerName(game_controller);
+              const char* name = SDL_GetGamepadName(game_controller);
               st_vlog("[pad] hot-plug open [%d] \"%s\"\n",
                       idx, name ? name : "(unnamed)");
             }
@@ -1911,7 +1892,7 @@ st_gamepad_process_device_event(const SDL_Event& event)
             update_gamepad_device_menu();
         }
     }
-  else if (event.type == SDL_CONTROLLERDEVICEREMOVED)
+  else if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
     {
       if (!game_controller)
         {
@@ -1919,11 +1900,10 @@ st_gamepad_process_device_event(const SDL_Event& event)
             update_gamepad_device_menu();
           return;
         }
-      SDL_JoystickID my_id =
-        SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(game_controller));
-      if (event.cdevice.which == my_id)
+      SDL_JoystickID my_id = SDL_GetGamepadID(game_controller);
+      if (event.gdevice.which == my_id)
         {
-          SDL_GameControllerClose(game_controller);
+          SDL_CloseGamepad(game_controller);
           game_controller = NULL;
           use_joystick = false;
           if (verbose_mode)
@@ -1943,16 +1923,7 @@ st_gamepad_process_device_event(const SDL_Event& /*event*/)
 void st_sdl_init(void)
 {
 #ifdef USE_GLES2
-  /* Must be set before the first video init: X11/GLX cannot create ES
-     contexts; EGL can. Also prefer a native GLES driver when available. */
-#ifdef SDL_HINT_VIDEO_X11_FORCE_EGL
-  SDL_SetHint(SDL_HINT_VIDEO_X11_FORCE_EGL, "1");
-#endif
-#ifdef SDL_HINT_OPENGL_ES_DRIVER
-  SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
-#endif
-  if (verbose_mode)
-    st_vlog("[init] GLES2: set X11_FORCE_EGL and OPENGL_ES_DRIVER hints\n");
+  SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
 #endif
 
 #ifdef __ANDROID__
@@ -1962,26 +1933,27 @@ void st_sdl_init(void)
 #ifdef SDL_HINT_ANDROID_TRAP_BACK_BUTTON
   SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
 #endif
-  SDL_setenv("SDL_ANDROID_TRAP_BACK_BUTTON", "1", 1);
+
   if (verbose_mode)
     st_vlog("[init] Android: trap BACK as SDL_SCANCODE_AC_BACK\n");
 #endif
 
   if (verbose_mode)
-    st_vlog("[init] SDL_Init(VIDEO|TIMER)...\n");
+    st_vlog("[init] initializing SDL video...\n");
+#ifdef USE_SDL3
+  if (!SDL_Init(SDL_INIT_VIDEO))
+#else
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) < 0)
+#endif
     {
       st_log("Error: SDL_Init failed: %s", SDL_GetError());
       exit(1);
     }
   if (verbose_mode)
     {
-#ifdef USE_SDL2
-      SDL_version linked;
-      SDL_GetVersion(&linked);
-      st_vlog("[init] SDL_Init ok (headers %d.%d.%d, linked %d.%d.%d)\n",
-              SDL_MAJOR_VERSION, SDL_MINOR_VERSION, SDL_PATCHLEVEL,
-              linked.major, linked.minor, linked.patch);
+#ifdef USE_SDL3
+      int linked = SDL_GetVersion();
+      st_vlog("[init] SDL headers %d, linked %d\n", SDL_VERSION, linked);
 #else
       const SDL_version* linked = SDL_Linked_Version();
       st_vlog("[init] SDL_Init ok (headers %d.%d.%d, linked %d.%d.%d)\n",
@@ -2003,7 +1975,7 @@ void st_audio_setup(void)
      On device failure only clear audio_device — never clear use_sound /
      use_music. Those are user preferences written by saveconfig(); wiping
      them on a transient OpenSL failure permanently mutes the next launch
-     even when Mix_OpenAudio would succeed (common Android device split). */
+     even when open_audio would succeed (common Android device split). */
 
   if (!audio_device)
     {
@@ -2016,7 +1988,11 @@ void st_audio_setup(void)
         st_vlog("[audio] SDL_InitSubSystem(AUDIO)... (pref SFX %s music %s)\n",
                 use_sound ? "on" : "off",
                 use_music ? "on" : "off");
+#ifdef USE_SDL3
+      if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
+#else
       if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0)
+#endif
         {
           if (use_sound || use_music)
             {
@@ -2064,11 +2040,11 @@ void st_audio_setup(void)
             }
           audio_device = false;
           if (verbose_mode)
-            st_vlog("[audio] Mix_OpenAudio failed — prefs unchanged\n");
+            st_vlog("[audio] open_audio failed — prefs unchanged\n");
         }
       else if (verbose_mode)
         {
-          st_vlog("[audio] Mix_OpenAudio ok (44100 Hz) playback SFX %s music %s\n",
+          st_vlog("[audio] open_audio ok (44100 Hz) playback SFX %s music %s\n",
                   use_sound ? "on" : "off",
                   use_music ? "on" : "off");
           if (!use_sound && !use_music)

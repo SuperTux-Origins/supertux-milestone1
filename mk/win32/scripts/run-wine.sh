@@ -18,8 +18,8 @@ fi
 export WINEPREFIX="${WINEPREFIX:-$(mktemp -d)}"
 export WINEARCH="${WINEARCH:-win64}"
 export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}"
-# Prefer colocated SDL2.dll over Wine's built-in.
-export WINEDLLOVERRIDES="SDL2=n,$WINEDLLOVERRIDES"
+# Prefer colocated SDL3.dll over Wine's built-in.
+export WINEDLLOVERRIDES="SDL3=n,$WINEDLLOVERRIDES"
 
 cleanup() {
   # Only remove temp prefixes we created under /tmp

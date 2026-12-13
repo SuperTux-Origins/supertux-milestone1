@@ -276,15 +276,15 @@ GameSession::process_events()
               
             case SDL_KEYDOWN:     /* A keypress! */
               {
-                SDLKey key = event.key.keysym.sym;
+                SDLKey key = st_key(event);
                 if (st_is_escape_key(key))
                   on_escape_press();
               }
               break;
 
-#ifdef USE_SDL2
-            case SDL_CONTROLLERBUTTONDOWN:
-              if ((int)event.cbutton.button == gamecontroller_keymap.menu)
+#ifdef USE_SDL3
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+              if ((int)event.gbutton.button == gamecontroller_keymap.menu)
                 {
                   on_escape_press();
                   /* Prevent same-frame poll edge from toggling the menu closed. */
@@ -335,10 +335,10 @@ GameSession::process_events()
           /* Pause menu owns input while open (same as worldmap / end-sequence). */
           if (Menu::current())
             {
-#ifdef USE_SDL2
-              if (event.type == SDL_CONTROLLERBUTTONDOWN
+#ifdef USE_SDL3
+              if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN
                   && use_joystick
-                  && (int)event.cbutton.button == gamecontroller_keymap.menu)
+                  && (int)event.gbutton.button == gamecontroller_keymap.menu)
                 {
                   on_escape_press();
                   st_gamepad_menu_ack();
@@ -362,11 +362,14 @@ GameSession::process_events()
                   exit(0);
                   break;
 
-#ifdef USE_SDL2
-                case SDL_WINDOWEVENT:
+#ifdef USE_SDL3
+                case SDL_EVENT_WINDOW_FOCUS_LOST:
+                case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                case SDL_EVENT_WINDOW_MINIMIZED:
+                case SDL_EVENT_WINDOW_RESTORED:
                   /* Focus loss leaves keys stuck DOWN without matching KEYUP. */
-                  if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST
-                      || event.window.event == SDL_WINDOWEVENT_MINIMIZED)
+                  if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST
+                      || event.type == SDL_EVENT_WINDOW_MINIMIZED)
                     {
                       tux.key_event((SDLKey)keymap.jump, UP);
                       tux.key_event((SDLKey)keymap.duck, UP);
@@ -378,8 +381,8 @@ GameSession::process_events()
                   /* Focus restore: drop a multi-second frame_ratio gap if the
                      process kept running while unfocused (alt-tab). Hardware
                      suspend may not deliver these events. */
-                  if (event.window.event == SDL_WINDOWEVENT_FOCUS_GAINED
-                      || event.window.event == SDL_WINDOWEVENT_RESTORED)
+                  if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED
+                      || event.type == SDL_EVENT_WINDOW_RESTORED)
                     {
                       update_time = last_update_time = st_get_ticks();
                     }
@@ -388,7 +391,7 @@ GameSession::process_events()
 
                 case SDL_KEYDOWN:     /* A keypress! */
                   {
-                    SDLKey key = event.key.keysym.sym;
+                    SDLKey key = st_key(event);
             
                     if(tux.key_event(key,DOWN))
                       break;
@@ -396,7 +399,7 @@ GameSession::process_events()
                   break;
                 case SDL_KEYUP:      /* A keyrelease! */
                   {
-                    SDLKey key = event.key.keysym.sym;
+                    SDLKey key = st_key(event);
 
                     if(tux.key_event(key, UP))
                       break;
@@ -508,20 +511,20 @@ GameSession::process_events()
 		  }
 		  break;
 #endif
-#ifdef USE_SDL2
-                case SDL_CONTROLLERAXISMOTION:
+#ifdef USE_SDL3
+                case SDL_EVENT_GAMEPAD_AXIS_MOTION:
                   if (!use_joystick)
                     break;
                   {
                     const int dz = gamecontroller_keymap.analog_dead_zone;
-                    if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX)
+                    if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX)
                       {
-                        if (event.caxis.value < -dz)
+                        if (event.gaxis.value < -dz)
                           {
                             tux.input.left  = DOWN;
                             tux.input.right = UP;
                           }
-                        else if (event.caxis.value > dz)
+                        else if (event.gaxis.value > dz)
                           {
                             tux.input.left  = UP;
                             tux.input.right = DOWN;
@@ -532,9 +535,9 @@ GameSession::process_events()
                             tux.input.right = UP;
                           }
                       }
-                    else if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)
+                    else if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)
                       {
-                        if (event.caxis.value > dz)
+                        if (event.gaxis.value > dz)
                           tux.input.down = DOWN;
                         else
                           tux.input.down = UP;
@@ -542,11 +545,11 @@ GameSession::process_events()
                   }
                   break;
 
-                case SDL_CONTROLLERBUTTONDOWN:
+                case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
                   if (!use_joystick)
                     break;
                   {
-                    int b = (int)event.cbutton.button;
+                    int b = (int)event.gbutton.button;
                     if (b == gamecontroller_keymap.jump)
                       tux.input.up = DOWN;
                     if (b == gamecontroller_keymap.fire)
@@ -571,11 +574,11 @@ GameSession::process_events()
                   }
                   break;
 
-                case SDL_CONTROLLERBUTTONUP:
+                case SDL_EVENT_GAMEPAD_BUTTON_UP:
                   if (!use_joystick)
                     break;
                   {
-                    int b = (int)event.cbutton.button;
+                    int b = (int)event.gbutton.button;
                     if (b == gamecontroller_keymap.jump)
                       tux.input.up = UP;
                     if (b == gamecontroller_keymap.fire)
@@ -803,7 +806,7 @@ GameSession::process_events()
         } /* while */
     }
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   /* Poll Menu/Start — CONTROLLERBUTTONDOWN is missing on some hosts; worldmap
      already polls face buttons the same way for enter/walk. */
   if (st_gamepad_menu_just_pressed())
@@ -997,7 +1000,7 @@ GameSession::process_menu()
         }
       else if(menu == options_menu
                || menu == options_touch_menu
-#ifdef USE_SDL2
+#ifdef USE_SDL3
                || menu == options_gamepad_device_menu
 #endif
               )
@@ -1096,9 +1099,9 @@ GameSession::process_overlay()
       if (event.type == SDL_KEYDOWN
           || event.type == SDL_JOYBUTTONDOWN
           || event.type == SDL_MOUSEBUTTONDOWN
-#ifdef USE_SDL2
-          || event.type == SDL_FINGERDOWN
-          || event.type == SDL_CONTROLLERBUTTONDOWN
+#ifdef USE_SDL3
+          || event.type == SDL_EVENT_FINGER_DOWN
+          || event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN
 #endif
          )
         {

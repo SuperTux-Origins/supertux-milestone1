@@ -47,9 +47,9 @@ st_is_escape_key(SDLKey key)
   /* Browser fullscreen often steals Esc; F1 remains a fixed alternate. */
   if (key == SDLK_F1)
     return true;
-#ifdef USE_SDL2
-  /* SDL_SCANCODE_AC_BACK = 270; keycode = scancode | (1<<30). */
-  if (key == (SDLKey)SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_AC_BACK))
+#ifdef USE_SDL3
+  /* Android Back is distinct from Escape. */
+  if (key == SDLK_AC_BACK)
     return true;
 #endif
   return false;
@@ -64,13 +64,13 @@ st_is_escape_event(const SDL_Event& event)
      on some hosts, and dual event+poll paths would toggle twice. */
   if (event.type != SDL_KEYDOWN)
     return false;
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   if (event.key.repeat)
     return false;
-  if (event.key.keysym.scancode == SDL_SCANCODE_AC_BACK)
+  if (event.key.scancode == SDL_SCANCODE_AC_BACK)
     return true;
 #endif
-  return st_is_escape_key(event.key.keysym.sym);
+  return st_is_escape_key(st_key(event));
 }
 
 void player_input_init(player_input_type* pplayer_input)

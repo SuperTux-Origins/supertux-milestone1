@@ -1,7 +1,8 @@
 # WebAssembly packaging
 
 - **`shell.html`** — Emscripten HTML shell (`{{{ SCRIPT }}}`, `@versionFull@` …).
-- **`scripts/build-sdl2.sh`**, **`build-sdl2-image.sh`**, **`build-sdl2-mixer.sh`** — static deps (project-agnostic).
+- **`scripts/build-sdl3.sh`** — static SDL3.
+- **`mk/media.cmake`** builds SDL3_image, SDL3_mixer and libxmp with the game.
 - **`scripts/build-zlib.sh`**, **`build-app.sh`**, **`serve.sh`**.
 
 Nix glue: `nix/wasm.nix`.
@@ -13,7 +14,7 @@ Preferred: `nix build .#supertux-milestone1-wasm`
 
 | Path | Role |
 |------|------|
-| `mk/wasm/scripts/build-*.sh` | Cross-build SDL2 / image / mixer / zlib / app |
+| `mk/wasm/scripts/build-*.sh` | Cross-build SDL3 / image / mixer / zlib / app |
 | `mk/wasm/scripts/write-pc.sh` | Emit `.pc` from `mk/wasm/pkgconfig/*.pc.in` |
 | `mk/wasm/scripts/install-prefix-tree.sh` | Install `prefix/` into `$OUT`, optionally require libs |
 | `mk/wasm/pkgconfig/*.pc.in` | Templates (`@PREFIX@`, `@VERSION@`) |

@@ -9,9 +9,7 @@
 { pkgs
 , sdlSrc
 , sdlVersion
-, sdlImageSrc ? null
-, sdlMixerSrc ? null
-, libxmpSrc ? null
+, media
 }:
 
 let
@@ -20,9 +18,9 @@ let
   writePc = ../mk/wasm/scripts/write-pc.sh;
   installTree = ../mk/wasm/scripts/install-prefix-tree.sh;
 
-  # --- SDL2 only -----------------------------------------------------------
-  sdl2WasmLibs = pkgs.stdenv.mkDerivation {
-    pname = "sdl2-wasm";
+  # --- SDL3 only -----------------------------------------------------------
+  sdl3WasmLibs = pkgs.stdenv.mkDerivation {
+    pname = "sdl3-wasm";
     version = sdlVersion;
     dontUnpack = true;
     dontConfigure = true;
@@ -33,128 +31,20 @@ let
     };
     buildPhase = ''
       runHook preBuild
-      bash ${../mk/wasm/scripts/build-sdl2.sh}
+      bash ${../mk/wasm/scripts/build-sdl3.sh}
       runHook postBuild
     '';
     installPhase = ''
       runHook preInstall
       export OUT="$out"
-      export REQUIRE_LIBS="libSDL2.a"
+      export REQUIRE_LIBS="libSDL3.a"
       bash ${installTree}
-      if [ ! -f "$out/lib/libSDL2.a" ] && [ -d SDL2-src/include ]; then
-        mkdir -p "$out/include"
-        cp -a SDL2-src/include/. "$out/include/"
-      fi
-      if [ ! -f "$out/lib/libSDL2.a" ]; then
-        echo "error: libSDL2.a missing after wasm SDL2 build" >&2
-        exit 1
-      fi
-      OUT="$out" VERSION="${sdlVersion}" \
-        TEMPLATE="${pcDir}/sdl2.pc.in" \
-        DEST="$out/lib/pkgconfig/sdl2.pc" \
-        bash ${writePc}
       runHook postInstall
     '';
   };
 
-  # --- SDL2_image (depends on sdl2WasmLibs) --------------------------------
-  sdl2Image = if sdlImageSrc == null then null else pkgs.stdenv.mkDerivation {
-      pname = "sdl2-image-wasm";
-      version = "2.8.2";
-      dontUnpack = true;
-      dontConfigure = true;
-      dontUseCmakeConfigure = true;
-      nativeBuildInputs = [ pkgs.emscripten pkgs.cmake pkgs.python3 ];
-      env = {
-        SDL_PREFIX = "${sdl2WasmLibs}";
-        SDL_IMAGE_SRC = "${sdlImageSrc}";
-      };
-      buildPhase = ''
-        runHook preBuild
-        bash ${../mk/wasm/scripts/build-sdl2-image.sh}
-        runHook postBuild
-      '';
-      installPhase = ''
-        runHook preInstall
-        export OUT="$out"
-        export REQUIRE_LIBS="libSDL2_image.a"
-        bash ${installTree}
-        # Image prefix may have copied SDL2; keep only image artifacts.
-        rm -f "$out/lib/libSDL2.a" "$out/lib/libSDL2main.a" 2>/dev/null || true
-        if [ ! -f "$out/lib/libSDL2_image.a" ]; then
-          echo "error: libSDL2_image.a missing after wasm SDL2_image build" >&2
-          exit 1
-        fi
-        OUT="$out" VERSION="2.8.2" \
-          TEMPLATE="${pcDir}/SDL2_image.pc.in" \
-          DEST="$out/lib/pkgconfig/SDL2_image.pc" \
-          bash ${writePc}
-        runHook postInstall
-      '';
-    };
+  sdlWasmLibs = sdl3WasmLibs;
 
-  # --- SDL2_mixer + libxmp (depends on sdl2WasmLibs) -----------------------
-  sdl2Mixer = if sdlMixerSrc == null then null else pkgs.stdenv.mkDerivation {
-      pname = "sdl2-mixer-wasm";
-      version = "2.8.0";
-      dontUnpack = true;
-      dontConfigure = true;
-      dontUseCmakeConfigure = true;
-      nativeBuildInputs = [ pkgs.emscripten pkgs.cmake pkgs.python3 ];
-      env = {
-        SDL_PREFIX = "${sdl2WasmLibs}";
-        SDL_MIXER_SRC = "${sdlMixerSrc}";
-      } // lib.optionalAttrs (libxmpSrc != null) {
-        LIBXMP_SRC = "${libxmpSrc}";
-      };
-      buildPhase = ''
-        runHook preBuild
-        bash ${../mk/wasm/scripts/build-sdl2-mixer.sh}
-        runHook postBuild
-      '';
-      installPhase = ''
-        runHook preInstall
-        export OUT="$out"
-        export REQUIRE_LIBS="libSDL2_mixer.a"
-        bash ${installTree}
-        rm -f "$out/lib/libSDL2.a" "$out/lib/libSDL2main.a" 2>/dev/null || true
-        if [ ! -f "$out/lib/libSDL2_mixer.a" ]; then
-          echo "error: libSDL2_mixer.a missing after wasm SDL2_mixer build" >&2
-          exit 1
-        fi
-        # libxmp is optional (MOD path); pull it in if the mixer build produced it.
-        if [ ! -f "$out/lib/libxmp.a" ]; then
-          found=$(find . -name 'libxmp.a' -type f 2>/dev/null | head -1 || true)
-          if [ -n "$found" ]; then
-            cp -f "$found" "$out/lib/libxmp.a"
-          fi
-        fi
-        OUT="$out" VERSION="2.8.0" \
-          TEMPLATE="${pcDir}/SDL2_mixer.pc.in" \
-          DEST="$out/lib/pkgconfig/SDL2_mixer.pc" \
-          bash ${writePc}
-        if [ -f "$out/lib/libxmp.a" ]; then
-          # Link xmp when present (template has -lSDL2_mixer only).
-          sed -i 's|-lSDL2_mixer|-lSDL2_mixer -lxmp|' "$out/lib/pkgconfig/SDL2_mixer.pc"
-          OUT="$out" VERSION="4.6.0" \
-            TEMPLATE="${pcDir}/libxmp.pc.in" \
-            DEST="$out/lib/pkgconfig/libxmp.pc" \
-            bash ${writePc}
-        fi
-        runHook postInstall
-      '';
-    };
-
-  # Combined prefix for the game (and legacy attribute name).
-  sdlWasmLibs = pkgs.symlinkJoin {
-    name = "sdl2-wasm-libs-${sdlVersion}";
-    paths =
-      [ sdl2WasmLibs ]
-      ++ lib.optional (sdl2Image != null) sdl2Image
-      ++ lib.optional (sdl2Mixer != null) sdl2Mixer;
-  };
-
-  # Static zlib for wasm (lispreader / .gz levels). Offline — no -sUSE_ZLIB port.
   zlibWasmLibs = pkgs.stdenv.mkDerivation {
     pname = "zlib-wasm-libs";
     version = pkgs.zlib.version;
@@ -223,6 +113,7 @@ let
       env = {
         APP_NAME = appName;
         SRC_DIR = "${srcDir}";
+        MEDIA_DIR = media;
         SDL_WASM_LIBS = sdlWasmLibs;
         ENABLE_SOUND = if enableSound then "1" else "0";
         ENABLE_GLES2 = if enableGles2 then "1" else "0";
@@ -286,6 +177,5 @@ let
   };
 
 in {
-  inherit sdl2WasmLibs sdlWasmLibs zlibWasmLibs mkApp mkOpenBrowserApp;
-  inherit sdl2Image sdl2Mixer;
+  inherit sdl3WasmLibs sdlWasmLibs zlibWasmLibs mkApp mkOpenBrowserApp;
 }

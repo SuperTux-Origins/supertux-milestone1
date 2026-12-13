@@ -60,7 +60,7 @@ Text::Text(const std::string& file, int kind_, int w_, int h_)
   for(i = 0; i < pixels; ++i)
     {
       Uint32 *p = (Uint32 *)conv->pixels + i;
-      *p = *p & conv->format->Amask;
+      *p = *p & st_format(conv)->Amask;
     }
   SDL_UnlockSurface(conv);
   SDL_SetAlpha(conv, SDL_SRCALPHA, 128);
@@ -362,7 +362,7 @@ bool display_text_file_frame(void)
         {
         case SDL_KEYDOWN:
           {
-            SDLKey key = event.key.keysym.sym;
+            SDLKey key = st_key(event);
             if (key == (SDLKey)keymap.up)
               speed -= SPEED_INC;
             else if (key == (SDLKey)keymap.duck)
@@ -390,11 +390,11 @@ bool display_text_file_frame(void)
           }
           break;
 #endif
-#ifdef USE_SDL2
-        case SDL_CONTROLLERBUTTONDOWN:
+#ifdef USE_SDL3
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
           if (use_joystick)
             {
-              int b = (int)event.cbutton.button;
+              int b = (int)event.gbutton.button;
               if (b == gamecontroller_keymap.up)
                 speed -= SPEED_INC;
               else if (b == gamecontroller_keymap.duck)
@@ -409,7 +409,7 @@ bool display_text_file_frame(void)
                 done = 1;
             }
           break;
-        case SDL_FINGERDOWN:
+        case SDL_EVENT_FINGER_DOWN:
           done = 1;
           break;
 #endif

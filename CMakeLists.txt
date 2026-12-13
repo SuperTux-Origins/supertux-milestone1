@@ -23,27 +23,27 @@ set(CMAKE_CXX_EXTENSIONS ON)
 # Prefer legacy libGL for this era of immediate-mode GL code.
 set(OpenGL_GL_PREFERENCE "LEGACY")
 
-option(ENABLE_SOUND  "Audio (SDL_mixer / SDL2_mixer)" ON)
+option(ENABLE_SOUND  "Audio (SDL_mixer / SDL3_mixer)" ON)
 option(ENABLE_OPENGL "OpenGL rendering path" ON)
-option(ENABLE_GLES2  "OpenGL ES 2.0 path (shader quads; implies ENABLE_OPENGL; prefer ENABLE_SDL2)" OFF)
-option(ENABLE_SDL2   "SDL2 backend (OFF = SDL 1.2)" OFF)
+option(ENABLE_GLES2  "OpenGL ES 2.0 path (shader quads; implies ENABLE_OPENGL; prefer ENABLE_SDL3)" OFF)
+option(ENABLE_SDL3   "SDL3 backend (OFF = SDL 1.2)" ON)
 option(ENABLE_DEBUG  "DEBUG define; unoptimized build with extra warnings" OFF)
 option(ENABLE_GP2X   "GP2X/Wiz handheld build (-DGP2X; forces SDL1, no GL)" OFF)
 option(ENABLE_RES320X240 "320×240 layout (-DRES320X240; typical with GP2X)" OFF)
 
 if(ENABLE_GLES2)
   set(ENABLE_OPENGL ON CACHE BOOL "OpenGL rendering path" FORCE)
-  if(NOT ENABLE_SDL2)
-    message(STATUS "ENABLE_GLES2=ON: enabling ENABLE_SDL2 (ES context via SDL2)")
-    set(ENABLE_SDL2 ON CACHE BOOL "SDL2 backend (OFF = SDL 1.2)" FORCE)
+  if(NOT ENABLE_SDL3)
+    message(STATUS "ENABLE_GLES2=ON: enabling ENABLE_SDL3 (ES context via SDL3)")
+    set(ENABLE_SDL3 ON CACHE BOOL "SDL3 backend (OFF = SDL 1.2)" FORCE)
   endif()
 endif()
 
 if(ENABLE_GP2X)
   # Open2x/OpenWiz userspace is SDL 1.2 only; no GL on the classic port.
-  if(ENABLE_SDL2)
-    message(STATUS "ENABLE_GP2X=ON: forcing ENABLE_SDL2=OFF")
-    set(ENABLE_SDL2 OFF CACHE BOOL "SDL2 backend (OFF = SDL 1.2)" FORCE)
+  if(ENABLE_SDL3)
+    message(STATUS "ENABLE_GP2X=ON: forcing ENABLE_SDL3=OFF")
+    set(ENABLE_SDL3 OFF CACHE BOOL "SDL3 backend (OFF = SDL 1.2)" FORCE)
   endif()
   if(ENABLE_OPENGL OR ENABLE_GLES2)
     message(STATUS "ENABLE_GP2X=ON: forcing ENABLE_OPENGL/GLES2=OFF")
@@ -63,10 +63,6 @@ endif()
 set(DATA_PREFIX "${CMAKE_INSTALL_PREFIX}/share/supertux-milestone1"
     CACHE PATH "Runtime data directory")
 
-# Optional prebuilt SDL2 tree (Emscripten / custom static builds).
-# When set: headers in ${SDL2_ROOT}/include, libs in ${SDL2_ROOT}/lib.
-set(SDL2_ROOT "" CACHE PATH "Prebuilt SDL2 (+ image/mixer) prefix for wasm/static")
-
 # Open2x / OpenWiz sysroot (SDL 1.2 + SDL_image). See mk/gp2x/CROSSCOMPILE.md.
 set(OPEN2X_ROOT "" CACHE PATH "Open2x toolchain+libpack prefix (GP2X)")
 set(OPENWIZ_ROOT "" CACHE PATH "OpenWiz toolchain+libs prefix (Wiz)")
@@ -75,7 +71,7 @@ set(OPENWIZ_ROOT "" CACHE PATH "OpenWiz toolchain+libs prefix (Wiz)")
 set(EMSCRIPTEN_LINK_FLAGS "" CACHE STRING "Extra link flags (Emscripten)")
 
 # When cross-building with an explicit sysroot, pkg-config is optional.
-if(OPEN2X_ROOT OR OPENWIZ_ROOT)
+if(ANDROID OR OPEN2X_ROOT OR OPENWIZ_ROOT)
   find_package(PkgConfig)
 else()
   find_package(PkgConfig REQUIRED)
@@ -98,6 +94,9 @@ if(EMSCRIPTEN)
       message(FATAL_ERROR "Emscripten build needs -DZLIB_ROOT=… (static libz + zlib.h)")
     endif()
   endif()
+elseif(ANDROID)
+  # The NDK supplies zlib and GLES headers in its default include path.
+  set(ZLIB_FOUND TRUE)
 elseif(OPEN2X_ROOT OR OPENWIZ_ROOT)
   # zlib comes from the Open2x/OpenWiz libpack (linked via SDL1 sysroot path).
   set(ZLIB_FOUND FALSE)
@@ -105,43 +104,16 @@ else()
   find_package(ZLIB REQUIRED)
 endif()
 
-if(ENABLE_SDL2)
-  if(SDL2_ROOT)
-    message(STATUS "Using SDL2_ROOT=${SDL2_ROOT}")
-    add_library(supertux_sdl2 INTERFACE)
-    target_include_directories(supertux_sdl2 INTERFACE
-      "${SDL2_ROOT}/include"
-      "${SDL2_ROOT}/include/SDL2")
-    target_link_libraries(supertux_sdl2 INTERFACE
-      "${SDL2_ROOT}/lib/libSDL2.a")
-    if(EXISTS "${SDL2_ROOT}/lib/libSDL2_image.a")
-      target_link_libraries(supertux_sdl2 INTERFACE
-        "${SDL2_ROOT}/lib/libSDL2_image.a")
-    endif()
-    if(ENABLE_SOUND AND EXISTS "${SDL2_ROOT}/lib/libSDL2_mixer.a")
-      target_link_libraries(supertux_sdl2 INTERFACE
-        "${SDL2_ROOT}/lib/libSDL2_mixer.a")
-      # Static libxmp for MOD/XM (wasm / offline builds).
-      if(EXISTS "${SDL2_ROOT}/lib/libxmp.a")
-        target_link_libraries(supertux_sdl2 INTERFACE
-          "${SDL2_ROOT}/lib/libxmp.a")
-      endif()
-    elseif(ENABLE_SOUND AND NOT EMSCRIPTEN)
-      message(FATAL_ERROR "ENABLE_SOUND=ON but no libSDL2_mixer.a under SDL2_ROOT")
-    elseif(ENABLE_SOUND AND EMSCRIPTEN)
-      message(WARNING "ENABLE_SOUND=ON but no libSDL2_mixer.a under SDL2_ROOT — build will fail at link")
-    endif()
-    # Fake imported targets so the rest of the file can stay uniform.
-    add_library(PkgConfig::SDL ALIAS supertux_sdl2)
-    add_library(PkgConfig::SDL_IMAGE ALIAS supertux_sdl2)
-    if(ENABLE_SOUND AND EXISTS "${SDL2_ROOT}/lib/libSDL2_mixer.a")
-      add_library(PkgConfig::SDL_MIXER ALIAS supertux_sdl2)
-    endif()
+if(ENABLE_SDL3)
+  find_package(SDL3 CONFIG REQUIRED)
+  set(MEDIA_DIR "" CACHE PATH "Cross-build sources for SDL3_image and SDL3_mixer")
+  if(MEDIA_DIR)
+    enable_language(C)
+    add_subdirectory("${MEDIA_DIR}" media-libs EXCLUDE_FROM_ALL)
   else()
-    pkg_check_modules(SDL REQUIRED IMPORTED_TARGET sdl2)
-    pkg_check_modules(SDL_IMAGE REQUIRED IMPORTED_TARGET SDL2_image)
+    find_package(SDL3_image CONFIG REQUIRED)
     if(ENABLE_SOUND)
-      pkg_check_modules(SDL_MIXER REQUIRED IMPORTED_TARGET SDL2_mixer)
+      find_package(SDL3_mixer CONFIG REQUIRED)
     endif()
   endif()
 else()
@@ -246,10 +218,12 @@ if(ENABLE_OPENGL AND NOT ENABLE_GLES2 AND NOT EMSCRIPTEN)
   find_package(OpenGL REQUIRED)
 endif()
 
-if(ENABLE_GLES2 AND NOT EMSCRIPTEN)
+if(ENABLE_GLES2 AND NOT EMSCRIPTEN AND NOT ANDROID)
   # Prefer pkg-config glesv2; fall back to find_library.
   # Emscripten provides WebGL via link flags (-sFULL_ES2); no system GLESv2.
-  pkg_check_modules(GLES2 IMPORTED_TARGET glesv2)
+  if(PkgConfig_FOUND)
+    pkg_check_modules(GLES2 IMPORTED_TARGET glesv2)
+  endif()
   if(NOT GLES2_FOUND)
     find_library(GLES2_LIBRARY NAMES GLESv2)
     find_path(GLES2_INCLUDE_DIR GLES2/gl2.h)
@@ -298,8 +272,8 @@ set(SUPERTUX_SOURCES
   src/touch_controls.cpp
 )
 
-if(ENABLE_SDL2)
-  list(APPEND SUPERTUX_SOURCES src/platform_sdl2.cpp)
+if(ENABLE_SDL3)
+  list(APPEND SUPERTUX_SOURCES src/platform_sdl3.cpp)
 else()
   list(APPEND SUPERTUX_SOURCES src/platform_sdl1.cpp)
 endif()
@@ -316,7 +290,13 @@ if(ENABLE_SOUND)
   )
 endif()
 
-add_executable(supertux-milestone1 ${SUPERTUX_SOURCES})
+if(ANDROID)
+  add_library(supertux-milestone1 SHARED ${SUPERTUX_SOURCES})
+  set_target_properties(supertux-milestone1 PROPERTIES OUTPUT_NAME main)
+  target_link_libraries(supertux-milestone1 PRIVATE android log z GLESv2)
+else()
+  add_executable(supertux-milestone1 ${SUPERTUX_SOURCES})
+endif()
 
 target_include_directories(supertux-milestone1 PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -327,8 +307,8 @@ target_compile_definitions(supertux-milestone1 PRIVATE
   DATA_PREFIX="${DATA_PREFIX}"
 )
 
-if(ENABLE_SDL2)
-  target_compile_definitions(supertux-milestone1 PRIVATE USE_SDL2)
+if(ENABLE_SDL3)
+  target_compile_definitions(supertux-milestone1 PRIVATE USE_SDL3)
 endif()
 if(NOT ENABLE_SOUND)
   target_compile_definitions(supertux-milestone1 PRIVATE NOSOUND)
@@ -387,10 +367,15 @@ if(ENABLE_DEBUG)
   message(STATUS "ENABLE_DEBUG: DEBUG + -O0 -g3 + extra warnings")
 endif()
 
-target_link_libraries(supertux-milestone1 PRIVATE
-  PkgConfig::SDL
-  PkgConfig::SDL_IMAGE
-)
+if(ENABLE_SDL3)
+  target_link_libraries(supertux-milestone1 PRIVATE SDL3_image::SDL3_image)
+  if(ENABLE_SOUND)
+    target_link_libraries(supertux-milestone1 PRIVATE SDL3_mixer::SDL3_mixer)
+  endif()
+  target_link_libraries(supertux-milestone1 PRIVATE SDL3::SDL3)
+else()
+  target_link_libraries(supertux-milestone1 PRIVATE PkgConfig::SDL PkgConfig::SDL_IMAGE)
+endif()
 if(TARGET ZLIB::ZLIB)
   target_link_libraries(supertux-milestone1 PRIVATE ZLIB::ZLIB)
 elseif(EMSCRIPTEN)
@@ -400,17 +385,17 @@ endif()
 if(ENABLE_SOUND AND TARGET PkgConfig::SDL_MIXER)
   target_link_libraries(supertux-milestone1 PRIVATE PkgConfig::SDL_MIXER)
 endif()
-if(ENABLE_GLES2 AND NOT EMSCRIPTEN)
+if(ENABLE_GLES2 AND NOT EMSCRIPTEN AND NOT ANDROID)
   if(TARGET PkgConfig::GLES2)
     target_link_libraries(supertux-milestone1 PRIVATE PkgConfig::GLES2)
   else()
     target_include_directories(supertux-milestone1 PRIVATE ${GLES2_INCLUDE_DIR})
     target_link_libraries(supertux-milestone1 PRIVATE ${GLES2_LIBRARY})
   endif()
-elseif(ENABLE_OPENGL AND NOT EMSCRIPTEN)
+elseif(ENABLE_OPENGL AND NOT EMSCRIPTEN AND NOT ANDROID)
   target_link_libraries(supertux-milestone1 PRIVATE OpenGL::GL)
   # Legacy immediate-mode path uses GLU on SDL 1.2 builds only.
-  if(NOT ENABLE_SDL2)
+  if(NOT ENABLE_SDL3)
     target_link_libraries(supertux-milestone1 PRIVATE OpenGL::GLU)
   endif()
 endif()
@@ -420,7 +405,7 @@ endif()
 
 if(EMSCRIPTEN)
   set(CMAKE_EXECUTABLE_SUFFIX ".html")
-  # USE_SDL2 already set; force USE_GLES2-friendly defines when GLES2 on.
+  # USE_SDL3 already set; force USE_GLES2-friendly defines when GLES2 on.
   target_compile_definitions(supertux-milestone1 PRIVATE __EMSCRIPTEN__)
   if(EMSCRIPTEN_LINK_FLAGS)
     # Space-separated SHELL: flags and optional --preload-file from the
@@ -445,8 +430,8 @@ endif()
 
 message(STATUS "")
 message(STATUS "SuperTux Milestone 1 ${PROJECT_VERSION_FULL}")
-if(ENABLE_SDL2)
-  message(STATUS "  Backend       = SDL2")
+if(ENABLE_SDL3)
+  message(STATUS "  Backend       = SDL3")
 else()
   message(STATUS "  Backend       = SDL 1.2")
 endif()

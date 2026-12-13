@@ -16,7 +16,11 @@ MusicManager::MusicManager()
 MusicManager::~MusicManager()
 {
   if(audio_device)
-    Mix_HaltMusic();
+    st_halt_music();
+#ifdef USE_SDL3
+  for (std::map<std::string, MusicResource>::iterator i = musics.begin(); i != musics.end(); ++i)
+    MIX_DestroyAudio(i->second.music);
+#endif
 }
 
 MusicRef
@@ -69,8 +73,8 @@ MusicManager::exists_music(const std::string& file)
     else
       {
         st_vlog("[music] loading: %s\n", file.c_str());
-#ifdef USE_SDL2
-        song = Mix_LoadMUS_RW(rw, 1);
+#ifdef USE_SDL3
+        song = MIX_LoadAudio_IO(st_mixer, rw, false, true);
 #else
         song = Mix_LoadMUS_RW(rw);
         if (!song)
@@ -136,7 +140,7 @@ MusicManager::play_music(const MusicRef& musicref, int loops)
   
   if(music_enabled)
 #ifndef GP2X
-    Mix_PlayMusic(current_music->music, loops);
+    st_play_music(current_music->music, loops);
 #else
   {
     if ( loops == -1 ) current_music->music->wrap=1;
@@ -154,7 +158,7 @@ MusicManager::halt_music()
     return;
   
 #ifndef GP2X
-  Mix_HaltMusic();
+  st_halt_music();
 #else
   Player_Stop();
 #endif
@@ -179,13 +183,13 @@ MusicManager::enable_music(bool enable)
   music_enabled = enable;
   if(music_enabled == false) {
 #ifndef GP2X
-    Mix_HaltMusic();
+    st_halt_music();
 #else
     Player_Stop();
 #endif
   } else {
 #ifndef GP2X
-    Mix_PlayMusic(current_music->music, -1);
+    st_play_music(current_music->music, -1);
 #else
     Player_Start(current_music->music);
 #endif

@@ -7,7 +7,7 @@ Supported path going forward is **CMake**:
 
 - `-DENABLE_GP2X=ON -DENABLE_RES320X240=ON`
 - `-DCMAKE_TOOLCHAIN_FILE=mk/gp2x/toolchain-open2x.cmake` (or `toolchain-openwiz.cmake`)
-- SDL 1.2 only (`ENABLE_SDL2=OFF`) — the reason this tree still maintains the SDL1 backend
+- SDL 1.2 only (`ENABLE_SDL3=OFF`) — the reason this tree still maintains the SDL1 backend
 
 Desktop / Windows / Android / WASM continue to use root `CMakeLists.txt` + `flake.nix`.
 The remainder of this directory is the **historical Autotools** tree (reference only).
@@ -44,7 +44,7 @@ These are the only reasons to keep this tree at all:
 - With sound: **libmikmod** via `AM_PATH_LIBMIKMOD` + `MikMod_Init` (GP2X music path, not SDL_mixer MOD)
 - **SDL_gfx** (`rotozoomSurface`) required for GP2X builds
 - `--enable-320x240` → `-DRES320X240`
-- `--enable-touchscreen` → `-DTSCONTROL` (legacy; modern touch is `touch_controls.cpp` under Android/SDL2)
+- `--enable-touchscreen` → `-DTSCONTROL` (legacy; modern touch is `touch_controls.cpp` under Android/SDL3)
 - `gp2x_configure` / `gp2x_make`: example cross PATH +  
   `./configure --enable-320x240 --enable-gp2x --disable-opengl --enable-silence --host=arm-linux …`
 
@@ -52,7 +52,7 @@ Toolchain prefixes in the wrappers (`/aesop/cross/…`, `/opt/open2x/…`) are h
 
 ## Why this is not a drop-in build anymore
 
-1. **Source list is stale.** `src/Makefile.am` lacks modern units (`platform_sdl1.cpp` / `platform_sdl2.cpp`, `touch_controls.cpp`, `app_loop.cpp`, `gles2_renderer.cpp`, `game_file.cpp`, …). CMakeLists.txt is the source of truth.
+1. **Source list is stale.** `src/Makefile.am` lacks modern units (`platform_sdl1.cpp` / `platform_sdl3.cpp`, `touch_controls.cpp`, `app_loop.cpp`, `gles2_renderer.cpp`, `game_file.cpp`, …). CMakeLists.txt is the source of truth.
 2. **Layout.** `AC_CONFIG_SRCDIR([src/supertux.cpp])` and `SUBDIRS = src data` assume the Autotools files live at the **repo root** next to `src/` and `data/`. This parked copy does not rewire those paths; restoring a working Autotools build would mean either symlinking back to the root or rewriting `configure.ac` / makefiles for an out-of-tree layout.
 3. **`data/Makefile.am`** was referenced by `AC_OUTPUT` but is not shipped in this archive.
 4. **Autopackage** is dead upstream; keep only as archaeology.
@@ -78,7 +78,7 @@ make
 Preferred today:
 
 ```bash
-cmake -S . -B build -DENABLE_SDL2=ON
+cmake -S . -B build -DENABLE_SDL3=ON
 cmake --build build
-# or: nix build .#supertux-milestone1-sdl2
+# or: nix build .#supertux-milestone1-sdl3
 ```

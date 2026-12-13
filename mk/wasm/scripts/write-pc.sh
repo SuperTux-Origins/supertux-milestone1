@@ -4,7 +4,7 @@
 # Env:
 #   OUT or PREFIX  - install prefix (written into the .pc)
 #   TEMPLATE       - path to .pc.in
-#   DEST           - output .pc path (e.g. $OUT/lib/pkgconfig/sdl2.pc)
+#   DEST           - output .pc path (e.g. $OUT/lib/pkgconfig/sdl3.pc)
 #   VERSION        - version string for @VERSION@
 set -euo pipefail
 

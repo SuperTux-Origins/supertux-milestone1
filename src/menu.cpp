@@ -43,14 +43,14 @@ Menu* options_keys_menu     = 0;
 Menu* options_joystick_menu = 0;
 Menu* options_joystick_axis_menu = 0;
 Menu* options_joystick_button_menu = 0;
-#ifdef USE_SDL2
+#ifdef USE_SDL3
 Menu* options_gamepad_menu = 0;
 Menu* options_gamepad_analog_menu = 0;
 Menu* options_gamepad_device_menu = 0;
 #endif
 Menu* options_touch_menu = 0;
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
 /* CONTROLLER* and JOY* both fire for the same physical press on many
    platforms. After we handle a controller event, ignore raw joystick for a
    short window so bind mode does not immediately re-HIT. If only JOY arrives
@@ -71,23 +71,28 @@ menu_joy_suppressed_by_controller(void)
   return (SDL_GetTicks() - menu_controller_handled_ms) < 80;
 }
 
-/* Map a raw joystick button index to an SDL_GameControllerButton via the
+/* Map a raw joystick button index to an SDL_GamepadButton via the
    open controller's binding table. Returns -1 if unbound. */
 static int
 menu_joy_button_to_controller_button(int joy_button)
 {
   if (!game_controller || joy_button < 0)
     return -1;
-  for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b)
+  int count = 0;
+  SDL_GamepadBinding** bindings = SDL_GetGamepadBindings(game_controller, &count);
+  int result = -1;
+  for (int i = 0; i < count; ++i)
     {
-      SDL_GameControllerButtonBind bind =
-        SDL_GameControllerGetBindForButton(
-            game_controller, (SDL_GameControllerButton)b);
-      if (bind.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON
-          && bind.value.button == joy_button)
-        return b;
+      const SDL_GamepadBinding& b = *bindings[i];
+      if (b.input_type == SDL_GAMEPAD_BINDTYPE_BUTTON && b.input.button == joy_button
+          && b.output_type == SDL_GAMEPAD_BINDTYPE_BUTTON)
+        {
+          result = b.output.button;
+          break;
+        }
     }
-  return -1;
+  SDL_free(bindings);
+  return result;
 }
 #endif
 Menu* highscore_menu = 0;
@@ -192,11 +197,11 @@ bool confirm_dialog(std::string text)
   return confirm_dialog_result();
 }
 
-/** SDL2: show soft keyboard only while a text/num field is selected. */
+/** SDL3: show soft keyboard only while a text/num field is selected. */
 static void
 menu_sync_text_input(Menu* menu)
 {
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   bool want = false;
   if (menu && !menu->item.empty()
       && menu->active_item >= 0
@@ -205,16 +210,7 @@ menu_sync_text_input(Menu* menu)
       int k = menu->item[menu->active_item].kind;
       want = (k == MN_TEXTFIELD || k == MN_NUMFIELD);
     }
-  if (want)
-    {
-      if (!SDL_IsTextInputActive())
-        SDL_StartTextInput();
-    }
-  else
-    {
-      if (SDL_IsTextInputActive())
-        SDL_StopTextInput();
-    }
+  platform_text_input(want);
 #else
   (void)menu;
 #endif
@@ -369,29 +365,29 @@ std::string MenuItem::get_input_with_symbol(bool active_item)
 /* Set ControlField a key */
 //TODO (GP2X): get joystick in here somehow
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
 static const char*
 st_gamecontroller_button_name(int btn)
 {
   switch (btn)
     {
-    case SDL_CONTROLLER_BUTTON_A: return "A";
-    case SDL_CONTROLLER_BUTTON_B: return "B";
-    case SDL_CONTROLLER_BUTTON_X: return "X";
-    case SDL_CONTROLLER_BUTTON_Y: return "Y";
-    case SDL_CONTROLLER_BUTTON_BACK: return "Back";
-    case SDL_CONTROLLER_BUTTON_GUIDE: return "Guide";
-    case SDL_CONTROLLER_BUTTON_START: return "Start";
-    case SDL_CONTROLLER_BUTTON_LEFTSTICK: return "Left Stick";
-    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: return "Right Stick";
-    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return "Left Shoulder";
-    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return "Right Shoulder";
-    case SDL_CONTROLLER_BUTTON_DPAD_UP: return "D-Pad Up";
-    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return "D-Pad Down";
-    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return "D-Pad Left";
-    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return "D-Pad Right";
-#ifdef SDL_CONTROLLER_BUTTON_MISC1
-    case SDL_CONTROLLER_BUTTON_MISC1: return "Misc1";
+    case SDL_GAMEPAD_BUTTON_SOUTH: return "A";
+    case SDL_GAMEPAD_BUTTON_EAST: return "B";
+    case SDL_GAMEPAD_BUTTON_WEST: return "X";
+    case SDL_GAMEPAD_BUTTON_NORTH: return "Y";
+    case SDL_GAMEPAD_BUTTON_BACK: return "Back";
+    case SDL_GAMEPAD_BUTTON_GUIDE: return "Guide";
+    case SDL_GAMEPAD_BUTTON_START: return "Start";
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK: return "Left Stick";
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return "Right Stick";
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return "Left Shoulder";
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return "Right Shoulder";
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return "D-Pad Up";
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return "D-Pad Down";
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return "D-Pad Left";
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return "D-Pad Right";
+#ifdef SDL_GAMEPAD_BUTTON_MISC1
+    case SDL_GAMEPAD_BUTTON_MISC1: return "Misc1";
 #endif
     default: return 0;
     }
@@ -400,7 +396,7 @@ st_gamecontroller_button_name(int btn)
 void Menu::get_controlfield_key_into_input(MenuItem *item)
 {
 #ifndef GP2X
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   if (Menu::current() == options_gamepad_menu
       || Menu::current() == options_gamepad_analog_menu)
     {
@@ -507,7 +503,7 @@ void Menu::get_controlfield_key_into_input(MenuItem *item)
   default:
     {
       /* Letters, digits, and other keys: SDL label beats a raw keycode
-         (SDL2 keycodes are large scancode-based values). */
+         (SDL3 keycodes are large scancode-based values). */
       const char* name = SDL_GetKeyName((SDLKey)*item->int_p);
       if (name && name[0])
         item->change_input(name);
@@ -691,7 +687,7 @@ Menu::action()
              clear the menu stack so the caller can read check() and leave.
              Select-Controller rows must stay open so the player can pick
              another pad without falling through to “no menu” (title exit). */
-#ifdef USE_SDL2
+#ifdef USE_SDL3
           if (item[active_item].id == MNID_GAMEPAD_NONE
               || (item[active_item].id >= MNID_GAMEPAD_DEVICE_BASE
                   && item[active_item].id < MNID_GAMEPAD_DEVICE_BASE + 64))
@@ -718,7 +714,7 @@ Menu::action()
 
         case MN_CONTROLFIELD:
           /* Dead-zone field is adjusted with Left/Right, not rebound. */
-#ifdef USE_SDL2
+#ifdef USE_SDL3
           if (item[active_item].int_p == &gamecontroller_keymap.analog_dead_zone)
             break;
 #endif
@@ -1084,20 +1080,20 @@ Menu::event(SDL_Event& event)
   switch(event.type)
   {
   case SDL_KEYDOWN:
-    key = event.key.keysym.sym;
+    key = st_key(event);
     SDLMod keymod;
     char ch[2];
     keymod = SDL_GetModState();
     int x,y;
 
-    /* ASCII character for text fields (SDL1 unicode / SDL2 keycode fallback). */
+    /* ASCII character for text fields (SDL1 unicode / SDL3 keycode fallback). */
     ch[0] = st_key_ascii(event);
     ch[1] = '\0';
 
     if (verbose_mode)
       st_vlog("[menu] KEYDOWN sym=%d repeat=%d active=%d\n",
               (int)key,
-#ifdef USE_SDL2
+#ifdef USE_SDL3
               (int)event.key.repeat,
 #else
               0,
@@ -1119,7 +1115,7 @@ Menu::event(SDL_Event& event)
         return;
       }
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
       /* Dead zone: Left/Right adjust value while focused (no bind mode). */
       if (Menu::current() == options_gamepad_analog_menu
           && item[active_item].int_p == &gamecontroller_keymap.analog_dead_zone
@@ -1147,7 +1143,7 @@ Menu::event(SDL_Event& event)
         {
           /* Joystick / Gamepad Setup: keyboard never binds device buttons. */
           if (Menu::current() == options_joystick_menu
-#ifdef USE_SDL2
+#ifdef USE_SDL3
               || Menu::current() == options_gamepad_menu
               || Menu::current() == options_gamepad_analog_menu
 #endif
@@ -1190,8 +1186,8 @@ Menu::event(SDL_Event& event)
     case SDLK_SPACE:
       if(item[active_item].kind == MN_TEXTFIELD)
       {
-#ifdef USE_SDL2
-        /* Space arrives as SDL_TEXTINPUT under SDL2; avoid double insert. */
+#ifdef USE_SDL3
+        /* Space arrives as SDL_EVENT_TEXT_INPUT under SDL3; avoid double insert. */
         break;
 #else
         menuaction = MENU_ACTION_INPUT;
@@ -1223,8 +1219,8 @@ Menu::event(SDL_Event& event)
           Menu::pop_current();
           break;
         }
-#ifdef USE_SDL2
-      /* Under SDL2, printable characters arrive as SDL_TEXTINPUT to avoid
+#ifdef USE_SDL3
+      /* Under SDL3, printable characters arrive as SDL_EVENT_TEXT_INPUT to avoid
          double-insert when both keydown and text events fire. */
       mn_input_char = '\0';
 #else
@@ -1242,8 +1238,8 @@ Menu::event(SDL_Event& event)
     }
     break;
 
-#ifdef USE_SDL2
-  case SDL_TEXTINPUT:
+#ifdef USE_SDL3
+  case SDL_EVENT_TEXT_INPUT:
     {
       char tc = 0;
       if (st_event_text_input(event, &tc)
@@ -1261,7 +1257,7 @@ Menu::event(SDL_Event& event)
       if (verbose_mode)
         st_vlog("[menu] JOYHAT value=0x%x use_joystick=%d\n",
                 (unsigned)event.jhat.value, (int)use_joystick);
-#ifdef USE_SDL2
+#ifdef USE_SDL3
       /* D-Pad also arrives as CONTROLLERBUTTON DPAD_*; ignore residual hat. */
       if (game_controller || menu_joy_suppressed_by_controller())
         break;
@@ -1279,8 +1275,8 @@ Menu::event(SDL_Event& event)
        break;
        
   case  SDL_JOYAXISMOTION:
-#ifdef USE_SDL2
-    /* SDL2 GameController path owns the stick; raw JOYAXIS still fires for the
+#ifdef USE_SDL3
+    /* SDL3 GameController path owns the stick; raw JOYAXIS still fires for the
        same device with the tiny SDL1 dead_zone (4096) and no edge detect —
        that made menus hyper-twitchy. Ignore when a controller is open. */
     if (game_controller)
@@ -1302,8 +1298,8 @@ Menu::event(SDL_Event& event)
     }
     break;
 
-#ifdef USE_SDL2
-  case SDL_CONTROLLERAXISMOTION:
+#ifdef USE_SDL3
+  case SDL_EVENT_GAMEPAD_AXIS_MOTION:
     if (!use_joystick)
       break;
     {
@@ -1312,8 +1308,8 @@ Menu::event(SDL_Event& event)
       static int menu_stick_x = 0; /* -1 left, 0 neutral, +1 right */
       static int menu_stick_y = 0; /* -1 up,   0 neutral, +1 down */
       const int dz = gamecontroller_keymap.analog_dead_zone;
-      int v = event.caxis.value;
-      if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX)
+      int v = event.gaxis.value;
+      if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX)
         {
           int dir = 0;
           if (v < -dz) dir = -1;
@@ -1322,7 +1318,7 @@ Menu::event(SDL_Event& event)
             menuaction = (dir < 0) ? MENU_ACTION_LEFT : MENU_ACTION_RIGHT;
           menu_stick_x = dir;
         }
-      else if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)
+      else if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)
         {
           int dir = 0;
           if (v < -dz) dir = -1;
@@ -1334,11 +1330,11 @@ Menu::event(SDL_Event& event)
     }
     break;
 
-  case SDL_CONTROLLERBUTTONDOWN:
+  case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
     menu_mark_controller_handled();
     if (verbose_mode)
       st_vlog("[menu] CONTROLLERBUTTONDOWN btn=%d use_joystick=%d\n",
-              (int)event.cbutton.button, (int)use_joystick);
+              (int)event.gbutton.button, (int)use_joystick);
     if (item[active_item].kind == MN_CONTROLFIELD
         && (Menu::current() == options_gamepad_menu
             || Menu::current() == options_gamepad_analog_menu))
@@ -1346,8 +1342,8 @@ Menu::event(SDL_Event& event)
         /* Dead zone is adjusted with D-Pad left/right, not bound to a button. */
         if (item[active_item].int_p == &gamecontroller_keymap.analog_dead_zone)
           {
-            if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_LEFT
-                || event.cbutton.button == (Uint8)gamecontroller_keymap.left)
+            if (event.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_LEFT
+                || event.gbutton.button == (Uint8)gamecontroller_keymap.left)
               {
                 gamecontroller_keymap.analog_dead_zone -= 1000;
                 if (gamecontroller_keymap.analog_dead_zone < 0)
@@ -1355,8 +1351,8 @@ Menu::event(SDL_Event& event)
                 get_controlfield_key_into_input(&item[active_item]);
                 return;
               }
-            if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_RIGHT
-                || event.cbutton.button == (Uint8)gamecontroller_keymap.right)
+            if (event.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT
+                || event.gbutton.button == (Uint8)gamecontroller_keymap.right)
               {
                 gamecontroller_keymap.analog_dead_zone += 1000;
                 if (gamecontroller_keymap.analog_dead_zone > 32767)
@@ -1364,14 +1360,14 @@ Menu::event(SDL_Event& event)
                 get_controlfield_key_into_input(&item[active_item]);
                 return;
               }
-            if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP
-                || event.cbutton.button == (Uint8)gamecontroller_keymap.up)
+            if (event.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_UP
+                || event.gbutton.button == (Uint8)gamecontroller_keymap.up)
               {
                 menuaction = MENU_ACTION_UP;
                 return;
               }
-            if (event.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN
-                || event.cbutton.button == (Uint8)gamecontroller_keymap.duck)
+            if (event.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_DOWN
+                || event.gbutton.button == (Uint8)gamecontroller_keymap.duck)
               {
                 menuaction = MENU_ACTION_DOWN;
                 return;
@@ -1390,7 +1386,7 @@ Menu::event(SDL_Event& event)
                 control_bind_item = -1;
                 return;
               }
-            *item[active_item].int_p = (int)event.cbutton.button;
+            *item[active_item].int_p = (int)event.gbutton.button;
             control_bind_item = -1;
             get_controlfield_key_into_input(&item[active_item]);
             return;
@@ -1399,7 +1395,7 @@ Menu::event(SDL_Event& event)
       }
     if (use_joystick)
       {
-        if (event.cbutton.button == (Uint8)gamecontroller_keymap.menu)
+        if (event.gbutton.button == (Uint8)gamecontroller_keymap.menu)
           {
             if (control_bind_item >= 0)
               {
@@ -1414,16 +1410,16 @@ Menu::event(SDL_Event& event)
             st_gamepad_menu_ack();
             return;
           }
-        if (event.cbutton.button == (Uint8)gamecontroller_keymap.jump
-            || event.cbutton.button == (Uint8)gamecontroller_keymap.fire)
+        if (event.gbutton.button == (Uint8)gamecontroller_keymap.jump
+            || event.gbutton.button == (Uint8)gamecontroller_keymap.fire)
           menuaction = MENU_ACTION_HIT;
-        else if (event.cbutton.button == (Uint8)gamecontroller_keymap.up)
+        else if (event.gbutton.button == (Uint8)gamecontroller_keymap.up)
           menuaction = MENU_ACTION_UP;
-        else if (event.cbutton.button == (Uint8)gamecontroller_keymap.duck)
+        else if (event.gbutton.button == (Uint8)gamecontroller_keymap.duck)
           menuaction = MENU_ACTION_DOWN;
-        else if (event.cbutton.button == (Uint8)gamecontroller_keymap.left)
+        else if (event.gbutton.button == (Uint8)gamecontroller_keymap.left)
           menuaction = MENU_ACTION_LEFT;
-        else if (event.cbutton.button == (Uint8)gamecontroller_keymap.right)
+        else if (event.gbutton.button == (Uint8)gamecontroller_keymap.right)
           menuaction = MENU_ACTION_RIGHT;
       }
     break;
@@ -1434,10 +1430,10 @@ Menu::event(SDL_Event& event)
     if (verbose_mode)
       st_vlog("[menu] JOYBUTTONDOWN btn=%d use_joystick=%d\n",
               (int)event.jbutton.button, (int)use_joystick);
-#ifdef USE_SDL2
+#ifdef USE_SDL3
     /* Dual-event pads fire CONTROLLERBUTTONDOWN (logical id) then
        JOYBUTTONDOWN (raw id) for the same press. Gamepad keymap stores
-       SDL_GameControllerButton values; binding a raw index (e.g. 12) makes
+       SDL_GamepadButton values; binding a raw index (e.g. 12) makes
        in-game CONTROLLERBUTTON compares fail and labels show "Button 12".
        When a GameController is open, only the CONTROLLER* path may touch
        binds / navigation. (WASM hosts without CONTROLLER events leave

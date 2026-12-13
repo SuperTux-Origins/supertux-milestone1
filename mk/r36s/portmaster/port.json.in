@@ -8,7 +8,7 @@
   "items_opt": null,
   "attr": {
     "title": "@TITLE@",
-    "desc": "Classic SuperTux Milestone 1 (SDL2 + GLES2) for ArkOS / R36S. Free jump-and-run platformer starring Tux.",
+    "desc": "Classic SuperTux Milestone 1 (SDL3 + GLES2) for ArkOS / R36S. Free jump-and-run platformer starring Tux.",
     "inst": "Ready to run. Copy @SCRIPT_NAME@ and the @PORT_DIR_NAME@/ folder into /roms/ports/ (or install the zip via PortMaster autoinstall).",
     "genres": ["platform", "action"],
     "porter": ["SuperTux-Origins"],

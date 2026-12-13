@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <string.h>
 #include "platform_config.h"
-#include "SDL_image.h"
 #include "texture.h"
 #include "globals.h"
 #include "setup.h"
@@ -24,15 +23,15 @@ SurfaceData::SurfaceData(SDL_Surface* temp, int use_alpha_)
   // video memory
   surface = SDL_CreateRGBSurface(temp->flags & (~SDL_HWSURFACE),
                                  temp->w, temp->h,
-                                 temp->format->BitsPerPixel,
-                                 temp->format->Rmask,
-                                 temp->format->Gmask,
-                                 temp->format->Bmask,
-                                 temp->format->Amask);
+                                 st_bits(temp),
+                                 st_format(temp)->Rmask,
+                                 st_format(temp)->Gmask,
+                                 st_format(temp)->Bmask,
+                                 st_format(temp)->Amask);
   if(!surface)
     st_abort("No memory left.", "");
   SDL_SetAlpha(temp,0,0);
-  SDL_BlitSurface(temp, NULL, surface, NULL);
+  st_blit(temp, NULL, surface, NULL);
 }
 
 SurfaceData::SurfaceData(const std::string& file_, int use_alpha_)
@@ -380,11 +379,11 @@ sdl_surface_part_from_file(const std::string& file, int x, int y, int w, int h, 
   src.w = w;
   src.h = h;
 
-  conv = SDL_CreateRGBSurface(temp->flags, w, h, temp->format->BitsPerPixel,
-                              temp->format->Rmask,
-                              temp->format->Gmask,
-                              temp->format->Bmask,
-                              temp->format->Amask);
+  conv = SDL_CreateRGBSurface(temp->flags, w, h, st_bits(temp),
+                              st_format(temp)->Rmask,
+                              st_format(temp)->Gmask,
+                              st_format(temp)->Bmask,
+                              st_format(temp)->Amask);
 
   /* #if SDL_BYTEORDER == SDL_BIG_ENDIAN
      0xff000000, 0x00ff0000, 0x0000ff00, 0x000000ff);
@@ -395,7 +394,7 @@ sdl_surface_part_from_file(const std::string& file, int x, int y, int w, int h, 
 
   SDL_SetAlpha(temp,0,0);
 
-  SDL_BlitSurface(temp, &src, conv, NULL);
+  st_blit(temp, &src, conv, NULL);
   if(use_alpha == IGNORE_ALPHA && !use_gl)
     sdl_surface = SDL_DisplayFormat(conv);
   else
@@ -451,7 +450,7 @@ sdl_surface_from_sdl_surface(SDL_Surface* sdl_surf, int use_alpha)
   Uint8  saved_alpha;
 
   /* Save the alpha blending attributes */
-  saved_flags = sdl_surf->flags&(SDL_SRCALPHA|SDL_RLEACCELOK);
+  saved_flags = st_alpha_flags(sdl_surf);
   saved_alpha = st_surface_alpha(sdl_surf);
   if ( (saved_flags & SDL_SRCALPHA)
        == SDL_SRCALPHA )
@@ -539,10 +538,10 @@ SurfaceOpenGL::SurfaceOpenGL(const std::string& file, int x, int y, int w, int h
 SurfaceOpenGL::~SurfaceOpenGL()
 {
   /* Context may already be gone during a failed teardown — skip GL calls.
-     SDL_GL_GetCurrentContext is SDL2-only. */
+     SDL_GL_GetCurrentContext is SDL3-only. */
   if (gl_texture)
     {
-#ifdef USE_SDL2
+#ifdef USE_SDL3
       if (SDL_GL_GetCurrentContext() == NULL)
         {
           gl_texture = 0;
@@ -576,7 +575,7 @@ SurfaceOpenGL::create_gl(SDL_Surface * surf, GLuint * tex)
 #endif
 
   /* Save the alpha blending attributes */
-  saved_flags = surf->flags&(SDL_SRCALPHA|SDL_RLEACCELOK);
+  saved_flags = st_alpha_flags(surf);
   saved_alpha = st_surface_alpha(surf);
   if ( (saved_flags & SDL_SRCALPHA)
        == SDL_SRCALPHA )
@@ -584,7 +583,7 @@ SurfaceOpenGL::create_gl(SDL_Surface * surf, GLuint * tex)
     SDL_SetAlpha(surf, 0, 0);
   }
 
-  SDL_BlitSurface(surf, 0, conv, 0);
+  st_blit(surf, 0, conv, 0);
 
   /* Restore the alpha blending attributes */
   if ( (saved_flags & SDL_SRCALPHA)
@@ -604,7 +603,7 @@ SurfaceOpenGL::create_gl(SDL_Surface * surf, GLuint * tex)
    * same colour instead of black. Not a texture atlas issue and not the
    * old +0.375 hack — just filter support for clamped sub-rect UVs.
    */
-  if (conv->format->BytesPerPixel == 4)
+  if (st_bytes(conv) == 4)
     {
       const int sw = surf->w;
       const int sh = surf->h;
@@ -637,7 +636,7 @@ SurfaceOpenGL::create_gl(SDL_Surface * surf, GLuint * tex)
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 #ifndef USE_GLES2
   /* Desktop path may use ROW_LENGTH; GLES2 requires tight packing (ensured above). */
-  glPixelStorei(GL_UNPACK_ROW_LENGTH, conv->pitch / conv->format->BytesPerPixel);
+  glPixelStorei(GL_UNPACK_ROW_LENGTH, conv->pitch / st_bytes(conv));
 #endif
   /* Internal format: GL_RGBA is valid on both desktop GL and GLES2.
      (Legacy code used GL_RGB10_A2 which is not available in ES 2.0.) */
@@ -857,19 +856,19 @@ SurfaceSDL::draw(float x, float y, Uint8 alpha, bool update)
       already have an alpha mask yet... */
 
     SDL_Surface* sdl_surface_copy = SDL_CreateRGBSurface (sdl_surface->flags,
-                                    sdl_surface->w, sdl_surface->h, sdl_surface->format->BitsPerPixel,
-                                    sdl_surface->format->Rmask, sdl_surface->format->Gmask,
-                                    sdl_surface->format->Bmask,
+                                    sdl_surface->w, sdl_surface->h, st_bits(sdl_surface),
+                                    st_format(sdl_surface)->Rmask, st_format(sdl_surface)->Gmask,
+                                    st_format(sdl_surface)->Bmask,
                                     0);
-    int colorkey = SDL_MapRGB(sdl_surface_copy->format, 255, 0, 255);
+    int colorkey = st_map_RGB(sdl_surface_copy, 255, 0, 255);
     SDL_FillRect(sdl_surface_copy, NULL, colorkey);
     st_set_color_key(sdl_surface_copy, SDL_SRCCOLORKEY, colorkey);
 
 
-    SDL_BlitSurface(sdl_surface, NULL, sdl_surface_copy, NULL);
+    st_blit(sdl_surface, NULL, sdl_surface_copy, NULL);
     SDL_SetAlpha(sdl_surface_copy ,SDL_SRCALPHA,alpha);
 
-    int ret = SDL_BlitSurface(sdl_surface_copy, NULL, screen, &dest);
+    int ret = st_blit(sdl_surface_copy, NULL, screen, &dest);
 
     if (update == UPDATE)
       SDL_UpdateRect(screen, dest.x, dest.y, dest.w, dest.h);
@@ -878,7 +877,7 @@ SurfaceSDL::draw(float x, float y, Uint8 alpha, bool update)
     return ret;
     }
 
-  int ret = SDL_BlitSurface(sdl_surface, NULL, screen, &dest);
+  int ret = st_blit(sdl_surface, NULL, screen, &dest);
 
   if (update == UPDATE)
     SDL_UpdateRect(screen, dest.x, dest.y, dest.w, dest.h);
@@ -904,19 +903,19 @@ SurfaceSDL::draw_bg(Uint8 alpha, bool update)
       already have an alpha mask yet... */
 
     SDL_Surface* sdl_surface_copy = SDL_CreateRGBSurface (sdl_surface->flags,
-                                    sdl_surface->w, sdl_surface->h, sdl_surface->format->BitsPerPixel,
-                                    sdl_surface->format->Rmask, sdl_surface->format->Gmask,
-                                    sdl_surface->format->Bmask,
+                                    sdl_surface->w, sdl_surface->h, st_bits(sdl_surface),
+                                    st_format(sdl_surface)->Rmask, st_format(sdl_surface)->Gmask,
+                                    st_format(sdl_surface)->Bmask,
                                     0);
-    int colorkey = SDL_MapRGB(sdl_surface_copy->format, 255, 0, 255);
+    int colorkey = st_map_RGB(sdl_surface_copy, 255, 0, 255);
     SDL_FillRect(sdl_surface_copy, NULL, colorkey);
     st_set_color_key(sdl_surface_copy, SDL_SRCCOLORKEY, colorkey);
 
 
-    SDL_BlitSurface(sdl_surface, NULL, sdl_surface_copy, NULL);
+    st_blit(sdl_surface, NULL, sdl_surface_copy, NULL);
     SDL_SetAlpha(sdl_surface_copy ,SDL_SRCALPHA,alpha);
 
-    int ret = SDL_BlitSurface(sdl_surface_copy, NULL, screen, &dest);
+    int ret = st_blit(sdl_surface_copy, NULL, screen, &dest);
 
     if (update == UPDATE)
       SDL_UpdateRect(screen, dest.x, dest.y, dest.w, dest.h);
@@ -958,19 +957,19 @@ SurfaceSDL::draw_part(float sx, float sy, float x, float y, float w, float h, Ui
       already have an alpha mask yet... */
 
     SDL_Surface* sdl_surface_copy = SDL_CreateRGBSurface (sdl_surface->flags,
-                                    sdl_surface->w, sdl_surface->h, sdl_surface->format->BitsPerPixel,
-                                    sdl_surface->format->Rmask, sdl_surface->format->Gmask,
-                                    sdl_surface->format->Bmask,
+                                    sdl_surface->w, sdl_surface->h, st_bits(sdl_surface),
+                                    st_format(sdl_surface)->Rmask, st_format(sdl_surface)->Gmask,
+                                    st_format(sdl_surface)->Bmask,
                                     0);
-    int colorkey = SDL_MapRGB(sdl_surface_copy->format, 255, 0, 255);
+    int colorkey = st_map_RGB(sdl_surface_copy, 255, 0, 255);
     SDL_FillRect(sdl_surface_copy, NULL, colorkey);
     st_set_color_key(sdl_surface_copy, SDL_SRCCOLORKEY, colorkey);
 
 
-    SDL_BlitSurface(sdl_surface, NULL, sdl_surface_copy, NULL);
+    st_blit(sdl_surface, NULL, sdl_surface_copy, NULL);
     SDL_SetAlpha(sdl_surface_copy ,SDL_SRCALPHA,alpha);
 
-    int ret = SDL_BlitSurface(sdl_surface_copy, NULL, screen, &dest);
+    int ret = st_blit(sdl_surface_copy, NULL, screen, &dest);
 
     if (update == UPDATE)
       SDL_UpdateRect(screen, dest.x, dest.y, dest.w, dest.h);
@@ -979,7 +978,7 @@ SurfaceSDL::draw_part(float sx, float sy, float x, float y, float w, float h, Ui
     return ret;
     }
 
-  int ret = SDL_BlitSurface(sdl_surface, &src, screen, &dest);
+  int ret = st_blit(sdl_surface, &src, screen, &dest);
 
   if (update == UPDATE)
     update_rect(screen, dest.x, dest.y, dest.w, dest.h);
@@ -1002,9 +1001,9 @@ SurfaceSDL::draw_stretched(float x, float y, int sw, int sh, Uint8 alpha, bool u
 
 
   SDL_Surface* sdl_surface_copy = SDL_CreateRGBSurface (sdl_surface->flags,
-                                  sw, sh, sdl_surface->format->BitsPerPixel,
-                                  sdl_surface->format->Rmask, sdl_surface->format->Gmask,
-                                  sdl_surface->format->Bmask,
+                                  sw, sh, st_bits(sdl_surface),
+                                  st_format(sdl_surface)->Rmask, st_format(sdl_surface)->Gmask,
+                                  st_format(sdl_surface)->Bmask,
                                   0);
 
   /* Scale into the temp surface, then blit to screen (formats may differ). */
@@ -1017,7 +1016,7 @@ SurfaceSDL::draw_stretched(float x, float y, int sw, int sh, Uint8 alpha, bool u
     st_stretch_blit(sdl_surface, NULL, sdl_surface_copy, &full);
   }
 
-  int ret = SDL_BlitSurface(sdl_surface_copy,NULL,screen,&dest);
+  int ret = st_blit(sdl_surface_copy,NULL,screen,&dest);
   SDL_FreeSurface(sdl_surface_copy);
 
   if (update == UPDATE)

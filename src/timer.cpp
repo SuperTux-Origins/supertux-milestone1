@@ -7,6 +7,9 @@
 
 unsigned int st_pause_ticks, st_pause_count;
 
+// Keep the game's wrapping 32-bit clock and callback signature.
+static unsigned int raw_ticks() { return (unsigned int)SDL_GetTicks(); }
+
 /* Last raw SDL_GetTicks() seen by st_get_ticks(). Used to detect long stalls
    (hardware suspend, debugger) where the tick counter still advances but the
    game was not simulating — those gaps must not drain level time_left. */
@@ -78,7 +81,7 @@ Timer::init(bool st_ticks)
 {
   period    = 0;
   time      = 0;
-  get_ticks = st_ticks ? st_get_ticks : SDL_GetTicks;
+  get_ticks = st_ticks ? st_get_ticks : raw_ticks;
 }
 
 void
@@ -167,7 +170,7 @@ Timer::fread(FILE* fi)
   if (tick_mode)
     get_ticks = st_get_ticks;
   else
-    get_ticks = SDL_GetTicks;
+    get_ticks = raw_ticks;
 
   if (diff_ticks != 0)
     time = get_ticks() - diff_ticks;

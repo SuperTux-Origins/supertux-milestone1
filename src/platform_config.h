@@ -3,28 +3,64 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // SDL version selection and compatibility helpers.
-// Under USE_SDL2, SDL 1.2-shaped APIs used by this codebase are shimmed here
+// Under USE_SDL3, SDL 1.2-shaped APIs used by this codebase are shimmed here
 // so gameplay files stay free of scattered version ifdefs.
 
 #ifndef SUPERTUX_PLATFORM_CONFIG_H
 #define SUPERTUX_PLATFORM_CONFIG_H
 
-#ifdef USE_SDL2
+#ifdef USE_SDL3
 
-#include <SDL.h>
-#include <SDL_image.h>
+// Shared SDL 1.2 event and key names still used by gameplay.
+#define SDL_ENABLE_OLD_NAMES
+#include <SDL3/SDL.h>
+#include <SDL3_image/SDL_image.h>
 #ifndef NOSOUND
-#include <SDL_mixer.h>
+#include <SDL3_mixer/SDL_mixer.h>
+typedef MIX_Audio Mix_Chunk;
+typedef MIX_Audio Mix_Music;
+#define Mix_GetError SDL_GetError
+extern MIX_Mixer* st_mixer;
+void st_play_music(MIX_Audio*, int);
+void st_halt_music();
 #endif
 #ifndef NOOPENGL
-#include <SDL_opengl.h>
+#include "gl_compat.h"
 #endif
 
-/* --- Types renamed in SDL2 --- */
+#define IMG_Load_RW IMG_Load_IO
+#define IMG_GetError SDL_GetError
+#define SDL_FillRect SDL_FillSurfaceRect
+typedef bool ST_KeyState;
+inline SDL_Keycode st_key(const SDL_Event& e) { return e.key.key; }
+inline void st_set_key(SDL_Event& e, SDL_Keycode key) { e.key.key = key; }
+inline size_t st_read(SDL_IOStream* f, void* p, size_t n) { return SDL_ReadIO(f, p, n); }
+inline void st_show_cursor(bool show) { if (show) SDL_ShowCursor(); else SDL_HideCursor(); }
+inline bool st_lock(SDL_Surface* s) { return SDL_LockSurface(s); }
+inline const SDL_PixelFormatDetails* st_format(SDL_Surface* s)
+{ return SDL_GetPixelFormatDetails(s->format); }
+inline int st_bits(SDL_Surface* s) { return SDL_BITSPERPIXEL(s->format); }
+inline int st_bytes(SDL_Surface* s) { return SDL_BYTESPERPIXEL(s->format); }
+inline int st_blit(SDL_Surface* s, const SDL_Rect* r, SDL_Surface* d, SDL_Rect* t)
+{ return SDL_BlitSurface(s, r, d, t) ? 0 : -1; }
+#define st_map_RGB SDL_MapSurfaceRGB
+#define st_map_RGBA SDL_MapSurfaceRGBA
+inline SDL_Surface* SDL_CreateRGBSurface(Uint32, int w, int h, int depth,
+                                         Uint32 r, Uint32 g, Uint32 b, Uint32 a)
+{ return SDL_CreateSurface(w, h, SDL_GetPixelFormatForMasks(depth, r, g, b, a)); }
+inline int st_touch_count()
+{
+  int count = 0;
+  SDL_free(SDL_GetTouchDevices(&count));
+  return count;
+}
+void platform_text_input(bool enabled);
+
+/* --- Types renamed in SDL3 --- */
 typedef SDL_Keycode SDLKey;
 typedef SDL_Keymod  SDLMod;
 
-/* --- Surface flags removed or unused in SDL2 --- */
+/* --- Surface flags removed or unused in SDL3 --- */
 #ifndef SDL_HWSURFACE
 #define SDL_HWSURFACE   0
 #endif
@@ -56,32 +92,16 @@ typedef SDL_Keymod  SDLMod;
 #endif
 
 /* Keyboard state */
-inline const Uint8* ST_GetKeyState(int* numkeys)
-{
-  return SDL_GetKeyboardState(numkeys);
-}
-/* Existing call sites use SDL_GetKeyState */
-inline const Uint8* SDL_GetKeyState(int* numkeys)
-{
-  return SDL_GetKeyboardState(numkeys);
-}
+inline const bool* SDL_GetKeyState(int* count) { return SDL_GetKeyboardState(count); }
 
-/* SDL2 keyboard state is indexed by scancode, not keycode. */
-inline bool st_key_held(const Uint8* keystate, SDL_Keycode key)
+/* SDL3 keyboard state is indexed by scancode, not keycode. */
+inline bool st_key_held(const bool* keystate, SDL_Keycode key)
 {
   if (!keystate)
     return false;
-  return keystate[SDL_GetScancodeFromKey(key)] != 0;
+  return keystate[SDL_GetScancodeFromKey(key, NULL)] != 0;
 }
 
-/**
- * Escape or Android Back keycode.
- *
- * Do NOT gate on #ifdef SDLK_AC_BACK: in SDL2 that name is an anonymous
- * enum member, not a #define, so the preprocessor never sees it and the
- * AC_BACK branch was compiled out — Back reached Menu::event (sym=
- * 1073742094) but matched no case and did nothing.
- */
 /**
  * Escape / menu keys. Esc and Android Back are always active.
  * Optional Menu binding is PlayerKeymap::menu (default Tab); implemented
@@ -90,7 +110,7 @@ inline bool st_key_held(const Uint8* keystate, SDL_Keycode key)
 bool st_is_escape_key(SDL_Keycode key);
 bool st_is_escape_event(const SDL_Event& event);
 
-/* Key-repeat / UNICODE: approximate no-ops under SDL2. */
+/* Key-repeat / UNICODE: approximate no-ops under SDL3. */
 #ifndef SDL_DEFAULT_REPEAT_DELAY
 #define SDL_DEFAULT_REPEAT_DELAY 500
 #endif
@@ -100,14 +120,14 @@ bool st_is_escape_event(const SDL_Event& event);
 inline void SDL_EnableKeyRepeat(int, int) {}
 inline int  SDL_EnableUNICODE(int) { return 1; }
 
-/* DisplayFormat* removed in SDL2 — convert to a convenient 32-bit format. */
+/* DisplayFormat* removed in SDL3 — convert to a convenient 32-bit format. */
 inline SDL_Surface* SDL_DisplayFormat(SDL_Surface* src)
 {
   if (!src)
     return 0;
-  SDL_Surface* conv = SDL_ConvertSurfaceFormat(src, SDL_PIXELFORMAT_RGB888, 0);
+  SDL_Surface* conv = SDL_ConvertSurface(src, SDL_PIXELFORMAT_XRGB8888);
   if (!conv)
-    conv = SDL_ConvertSurfaceFormat(src, SDL_PIXELFORMAT_RGBA8888, 0);
+    conv = SDL_ConvertSurface(src, SDL_PIXELFORMAT_RGBA8888);
   return conv;
 }
 
@@ -115,13 +135,13 @@ inline SDL_Surface* SDL_DisplayFormatAlpha(SDL_Surface* src)
 {
   if (!src)
     return 0;
-  return SDL_ConvertSurfaceFormat(src, SDL_PIXELFORMAT_RGBA8888, 0);
+  return SDL_ConvertSurface(src, SDL_PIXELFORMAT_RGBA8888);
 }
 
 /*
  * Stretch blit for software path.
  *
- * SDL_SoftStretch requires identical pixel formats. Our SDL2 DisplayFormat
+ * SDL_SoftStretch requires identical pixel formats. Our SDL3 DisplayFormat
  * shim produces RGB888 while the software backbuffer is ARGB8888, so
  * SoftStretch silently fails and full-screen backgrounds (title, credits)
  * stay black. SDL_BlitScaled converts formats.
@@ -131,7 +151,7 @@ inline int st_stretch_blit(SDL_Surface* src, const SDL_Rect* srcrect,
 {
   if (!src || !dst)
     return -1;
-  return SDL_BlitScaled(src, srcrect, dst, dstrect);
+  return SDL_BlitSurfaceScaled(src, srcrect, dst, dstrect, SDL_SCALEMODE_NEAREST) ? 0 : -1;
 }
 
 /* SDL_SetAlpha removed — map onto alpha mod + blend mode. */
@@ -152,15 +172,13 @@ inline int SDL_SetAlpha(SDL_Surface* surface, Uint32 flag, Uint8 alpha)
   return 0;
 }
 
-/* Colour key: call sites pass SDL_SRCCOLORKEY; SDL2 wants SDL_TRUE. */
-inline int st_set_color_key(SDL_Surface* surface, Uint32 flag, Uint32 key)
+inline Uint32 st_alpha_flags(SDL_Surface* s)
 {
-  if (!surface)
-    return -1;
-  if (flag & SDL_SRCCOLORKEY || flag == SDL_TRUE)
-    return SDL_SetColorKey(surface, SDL_TRUE, key);
-  return SDL_SetColorKey(surface, SDL_FALSE, 0);
+  SDL_BlendMode mode;
+  return SDL_GetSurfaceBlendMode(s, &mode) && mode == SDL_BLENDMODE_BLEND ? SDL_SRCALPHA : 0;
 }
+inline int st_set_color_key(SDL_Surface* s, Uint32 flag, Uint32 key)
+{ return SDL_SetSurfaceColorKey(s, (flag & SDL_SRCCOLORKEY) != 0, key) ? 0 : -1; }
 
 /* Icon — implemented in platform backend */
 void platform_set_icon(SDL_Surface* icon);
@@ -196,6 +214,22 @@ inline void SDL_GL_SwapBuffers(void)
 #include <SDL_opengl.h>
 #endif
 
+typedef Uint8 ST_KeyState;
+inline SDLKey st_key(const SDL_Event& e) { return e.key.keysym.sym; }
+inline void st_set_key(SDL_Event& e, SDLKey key) { e.key.keysym.sym = key; }
+inline size_t st_read(SDL_RWops* f, void* p, size_t n) { return SDL_RWread(f, p, 1, n); }
+inline void st_show_cursor(bool show) { SDL_ShowCursor(show ? SDL_ENABLE : SDL_DISABLE); }
+inline bool st_lock(SDL_Surface* s) { return SDL_LockSurface(s) == 0; }
+inline SDL_PixelFormat* st_format(SDL_Surface* s) { return s->format; }
+inline Uint32 st_alpha_flags(SDL_Surface* s) { return s->flags & (SDL_SRCALPHA | SDL_RLEACCELOK); }
+inline int st_bits(SDL_Surface* s) { return s->format->BitsPerPixel; }
+inline int st_bytes(SDL_Surface* s) { return s->format->BytesPerPixel; }
+#define st_blit SDL_BlitSurface
+#define st_map_RGB(s,r,g,b) SDL_MapRGB((s)->format,r,g,b)
+#define st_map_RGBA(s,r,g,b,a) SDL_MapRGBA((s)->format,r,g,b,a)
+#define st_play_music Mix_PlayMusic
+#define st_halt_music Mix_HaltMusic
+
 inline Uint8* ST_GetKeyState(int* numkeys)
 {
   return SDL_GetKeyState(numkeys);
@@ -216,7 +250,7 @@ inline int st_set_color_key(SDL_Surface* surface, Uint32 flag, Uint32 key)
   return SDL_SetColorKey(surface, flag, key);
 }
 
-/* SDL1 SoftStretch equivalent of the SDL2 BlitScaled helper above. */
+/* SDL1 SoftStretch equivalent of the SDL3 BlitScaled helper above. */
 inline int st_stretch_blit(SDL_Surface* src, const SDL_Rect* srcrect,
                            SDL_Surface* dst, SDL_Rect* dstrect)
 {
@@ -225,7 +259,7 @@ inline int st_stretch_blit(SDL_Surface* src, const SDL_Rect* srcrect,
   return SDL_SoftStretch(src, (SDL_Rect*)srcrect, dst, dstrect);
 }
 
-#endif /* USE_SDL2 */
+#endif /* USE_SDL3 */
 
 
 
@@ -233,7 +267,7 @@ inline Uint8 st_surface_alpha(SDL_Surface* surface)
 {
   if (!surface)
     return 255;
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   {
     Uint8 a = 255;
     SDL_GetSurfaceAlphaMod(surface, &a);
@@ -244,16 +278,16 @@ inline Uint8 st_surface_alpha(SDL_Surface* surface)
 #endif
 }
 
-/* --- Event helpers (same call sites for SDL1 and SDL2) --- */
+/* --- Event helpers (same call sites for SDL1 and SDL3) --- */
 
 inline char st_key_ascii(const SDL_Event& event)
 {
   if (event.type != SDL_KEYDOWN && event.type != SDL_KEYUP)
     return 0;
-#ifdef USE_SDL2
+#ifdef USE_SDL3
   {
-    /* Prefer SDL_TEXTINPUT in menus; this is a fallback for keycode mapping. */
-    SDL_Keycode k = event.key.keysym.sym;
+    /* Prefer SDL_EVENT_TEXT_INPUT in menus; this is a fallback for keycode mapping. */
+    SDL_Keycode k = event.key.key;
     SDL_Keymod mod = SDL_GetModState();
     bool shift = (mod & (KMOD_LSHIFT | KMOD_RSHIFT)) != 0;
     bool caps  = (mod & KMOD_CAPS) != 0;
@@ -298,11 +332,11 @@ inline char st_key_ascii(const SDL_Event& event)
 #endif
 }
 
-/** True if event is SDL2 text input with a printable first byte. */
+/** True if event is SDL3 text input with a printable first byte. */
 inline bool st_event_text_input(const SDL_Event& event, char* out_char)
 {
-#ifdef USE_SDL2
-  if (event.type != SDL_TEXTINPUT)
+#ifdef USE_SDL3
+  if (event.type != SDL_EVENT_TEXT_INPUT)
     return false;
   if (!event.text.text[0])
     return false;
@@ -322,8 +356,8 @@ inline bool st_event_text_input(const SDL_Event& event, char* out_char)
 
 inline bool st_event_wheel_up(const SDL_Event& event)
 {
-#ifdef USE_SDL2
-  return event.type == SDL_MOUSEWHEEL && event.wheel.y > 0;
+#ifdef USE_SDL3
+  return event.type == SDL_EVENT_MOUSE_WHEEL && event.wheel.y > 0;
 #else
   return event.type == SDL_MOUSEBUTTONUP && event.button.button == 4;
 #endif
@@ -331,21 +365,21 @@ inline bool st_event_wheel_up(const SDL_Event& event)
 
 inline bool st_event_wheel_down(const SDL_Event& event)
 {
-#ifdef USE_SDL2
-  return event.type == SDL_MOUSEWHEEL && event.wheel.y < 0;
+#ifdef USE_SDL3
+  return event.type == SDL_EVENT_MOUSE_WHEEL && event.wheel.y < 0;
 #else
   return event.type == SDL_MOUSEBUTTONUP && event.button.button == 5;
 #endif
 }
 
-/* Implemented in platform_sdl1.cpp / platform_sdl2.cpp (letterbox-aware). */
+/* Implemented in platform_sdl1.cpp / platform_sdl3.cpp (letterbox-aware). */
 void platform_window_to_logical(int* x, int* y);
 Uint32 platform_get_mouse_state(int* x, int* y);
 
 inline void st_event_mouse_xy(const SDL_Event& event, int* x, int* y)
 {
-#ifdef USE_SDL2
-  if (event.type == SDL_MOUSEWHEEL)
+#ifdef USE_SDL3
+  if (event.type == SDL_EVENT_MOUSE_WHEEL)
     {
       platform_get_mouse_state(x, y);
       return;

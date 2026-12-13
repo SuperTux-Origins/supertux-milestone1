@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "SDL.h"
+#include "platform_config.h"
 
 /** Open a game data file for reading.
  *  Tries the path as-is (mods, absolute installs), then a path relative to

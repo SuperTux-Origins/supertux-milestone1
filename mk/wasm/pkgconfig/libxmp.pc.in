@@ -1,8 +1,0 @@
-prefix=@PREFIX@
-libdir=${prefix}/lib
-includedir=${prefix}/include
-Name: libxmp
-Description: libxmp (wasm static)
-Version: @VERSION@
-Libs: -L${libdir} -lxmp
-Cflags: -I${includedir}

@@ -1,285 +1,179 @@
-# R36S / ArkOS (RK3326) cross builds against a published ArkOS sysroot.
-#
-# The sysroot supplies aarch64 headers + shared libs (glibc ~2.30 era, SDL2,
-# GLES, …) so the binary can run on stock ArkOS — unlike pkgsCross alone,
-# which links modern nixpkgs glibc/Mesa.
-#
-# Packaging (share extras, PortMaster tree, zip) lives in mk/r36s/scripts/
-# with static assets in mk/r36s/portmaster/. This file wires CMake/sysroot
-# and invokes those scripts — they can also be run outside Nix.
-#
-# Usage:
-#   nix build .#arkos-sysroot
-#   nix build .#supertux-milestone1-r36s
-#   nix build .#supertux-milestone1-r36s-portmaster
-#   nix build .#supertux-milestone1-r36s-portmaster-zip
-#
-{ lib
-, stdenv
-, stdenvNoCC
-, fetchurl
-, cmake
-, pkg-config
-, pkgsCross
-, writeShellScript
-, zip
-, arkosSysrootSrc
-}:
+# R36S / ArkOS. Build SDL3 and its device sysroot as in Kurvenrausch.
+{ pkgs, media }:
 
 let
-  # Allow hash to be overridden by the user who already fetched the tarball;
-  # if the placeholder remains, Nix will print the expected hash.
-  khrplatformH = ../mk/r36s/include/KHR/khrplatform.h;
+  inherit (pkgs) lib stdenv stdenvNoCC cmake pkg-config zip;
+  # eoan arm64 packages: glibc, the kernel headers, GCC 9's runtime and
+  # libstdc++ headers, and the headers (with the libraries they name) SDL3's
+  # KMS/DRM, EGL/GLES, ALSA and udev code is built against; SDL3 loads those
+  # libraries from the device at run time.
+  debs = [
+    { file = "pool/main/g/glibc/libc6_2.30-0ubuntu2_arm64.deb"; sha256 = "4853da1e3c9eae109708b30dc5df00b7ced888c09f0e77bf6731015a97fb859a"; }
+    { file = "pool/main/g/glibc/libc6-dev_2.30-0ubuntu2_arm64.deb"; sha256 = "a0b1860c16c50934a5fe3206ac386267d24b015b0ab677005d38e60ac1d27823"; }
+    { file = "pool/main/l/linux/linux-libc-dev_5.3.0-18.19_arm64.deb"; sha256 = "7575a37b1abf722f950fa8202c49f24b9c887dcf8e1f97bad15b555cb8c483de"; }
+    { file = "pool/main/g/gcc-9/libgcc1_9.2.1-9ubuntu2_arm64.deb"; sha256 = "81dfdee2c50f13dab98967b0062e51f1cebb967f407e3593c5a77ed2146ea008"; }
+    { file = "pool/main/g/gcc-9/libstdc++6_9.2.1-9ubuntu2_arm64.deb"; sha256 = "5af692b4ecf237979411acf74b7319785e09dd3450a917a94f3ea65cd260436e"; }
+    { file = "pool/main/g/gcc-9/libstdc++-9-dev_9.2.1-9ubuntu2_arm64.deb"; sha256 = "aa0efe55ba5002e2d3572271b6c0106dfb59f7a6c61be0a0c406c4836e12472b"; }
+    { file = "pool/main/g/gcc-9/libgcc-9-dev_9.2.1-9ubuntu2_arm64.deb"; sha256 = "4e4a83c4d83471eff726fd819b4e5d266fd01c0fbb66f1376718b78bfd4ae116"; }
+    { file = "pool/main/libd/libdrm/libdrm-dev_2.4.99-1ubuntu1_arm64.deb"; sha256 = "69071f9360391bdf3ec9a3842aef851b05aac363e9c35b89a8c31f8227d31af5"; }
+    { file = "pool/main/libd/libdrm/libdrm2_2.4.99-1ubuntu1_arm64.deb"; sha256 = "570407f42d8fac13c20be388fa45a1739ae0e900b30d9a924bd6599cd5e64d45"; }
+    { file = "pool/main/m/mesa/libgbm-dev_19.2.1-1ubuntu1_arm64.deb"; sha256 = "7732f9ebe793b7ea5dd45b7c7c531446ea6d9a4f366229630e70a1bd9a58252a"; }
+    { file = "pool/main/m/mesa/libgbm1_19.2.1-1ubuntu1_arm64.deb"; sha256 = "c982ba0bc2e00522e82bdde0b510fee50185b89670ff77853074d7b591c1f054"; }
+    { file = "pool/main/m/mesa/libegl1-mesa-dev_19.2.1-1ubuntu1_arm64.deb"; sha256 = "d9641fc40648a334773c0f6bf4bb2ec0cc2597bfc519a8b5da3923e7a37d9f66"; }
+    { file = "pool/main/m/mesa/libgles2-mesa-dev_19.2.1-1ubuntu1_arm64.deb"; sha256 = "8af36ab466d0512d479e996682a288e8e7345e2f55fac411c0b16bc629652781"; }
+    { file = "pool/main/m/mesa/mesa-common-dev_19.2.1-1ubuntu1_arm64.deb"; sha256 = "a7fe8a288fd9ed96e24afe4dad794efdeafe42955981f9bb556017c37100d201"; }
+    { file = "pool/main/libg/libglvnd/libglvnd-dev_1.1.1-0ubuntu1_arm64.deb"; sha256 = "fa1a7337d8b05eaf78e7a6faf92a4deb36f95d7c353fef5cec532589b4970315"; }
+    { file = "pool/main/libg/libglvnd/libegl1_1.1.1-0ubuntu1_arm64.deb"; sha256 = "fbfebfb52f24e45f557954c3bfa67cf09c409dbf3cb524e561bece604700bb7a"; }
+    { file = "pool/main/libg/libglvnd/libgles2_1.1.1-0ubuntu1_arm64.deb"; sha256 = "3555d264b1815c5b601f6ec849a582560c6511b278cfee02d3b1f518b5b6c208"; }
+    { file = "pool/main/a/alsa-lib/libasound2-dev_1.1.9-0ubuntu1_arm64.deb"; sha256 = "a13b54fda5f644cea292e7f9ec4cd7199f3ec78e77f7879a1fad1bd08df60d35"; }
+    { file = "pool/main/a/alsa-lib/libasound2_1.1.9-0ubuntu1_arm64.deb"; sha256 = "67938b676ef5b4e08126fb8451ef9285348bda985124e31e801a80cde77a1063"; }
+    { file = "pool/main/s/systemd/libudev-dev_242-7ubuntu3_arm64.deb"; sha256 = "2785dd52d59b7a590f5471b474fd8f09fd2ef5c79d889510b740e5ce95fc69fa"; }
+    { file = "pool/main/s/systemd/libudev1_242-7ubuntu3_arm64.deb"; sha256 = "af9cb069b6900a330d6ccf82f9e346ab1d74d5d8df76f4a50b76f63602904610"; }
+    { file = "pool/main/libg/libglvnd/libglvnd0_1.1.1-0ubuntu1_arm64.deb"; sha256 = "d6bd72fd688d5cb6b4c00598524948a182e9489126d26ffa51d502a02f8f05fc"; }
+    { file = "pool/main/z/zlib/zlib1g_1.2.11.dfsg-1ubuntu3_arm64.deb"; sha256 = "409aa5163b49fee4ece16744cc245c281d0e97c1114a6a199a5a9d48f93b6bf0"; }
+    { file = "pool/main/z/zlib/zlib1g-dev_1.2.11.dfsg-1ubuntu3_arm64.deb"; sha256 = "b719c443866abb74bbe31010de9a92a5f889f2c7b3b13b95e8637ab79e9bd919"; }
+  ];
+  fetchDeb = d: pkgs.fetchurl {
+    url = "https://old-releases.ubuntu.com/ubuntu/${d.file}";
+    inherit (d) sha256;
+  };
 
-  arkosSysroot = stdenvNoCC.mkDerivation {
+  sysroot = pkgs.stdenvNoCC.mkDerivation {
     pname = "arkos-sysroot";
-    version = "0.1";
-    src = arkosSysrootSrc;
-
-    # Unpack-only: aarch64 ELF + linker scripts must not be touched by the
-    # host fixup (patchelf "wrong ELF type", strip, shebang rewrite).
-    dontConfigure = true;
-    dontBuild = true;
+    version = "eoan-arm64";
+    dontUnpack = true;
+    nativeBuildInputs = [ pkgs.dpkg ];
+    installPhase = ''
+      mkdir -p $out
+      ${lib.concatMapStrings (d: "dpkg-deb -x ${fetchDeb d} $out\n") debs}
+      # Absolute symlinks point into the device's root: into the sysroot.
+      find $out -type l | while read -r link; do
+        target=$(readlink "$link")
+        case "$target" in
+          /*) ln -sfn "$out$target" "$link" ;;
+        esac
+      done
+      # GCC 16's drivers link -lgcc_s_asneeded, a script of its own: the
+      # same here, for eoan's libgcc_s.
+      echo 'INPUT ( AS_NEEDED ( -lgcc_s ) )' > $out/usr/lib/gcc/${multiarch}/9/libgcc_s_asneeded.so
+    '';
+    # aarch64 files: the host's fixups must keep off.
     dontFixup = true;
+  };
+
+  cross = pkgs.pkgsCross.aarch64-multiplatform.stdenv.cc;
+  gcc = cross.cc;
+  binutils = cross.bintools.bintools;
+  tp = lib.removeSuffix "-" cross.targetPrefix; # aarch64-unknown-linux-gnu
+  multiarch = "aarch64-linux-gnu";
+  gccLib = "${gcc}/lib/gcc/${tp}/${gcc.version}";
+
+  # Compiler drivers that see nothing but the sysroot (and GCC's own
+  # freestanding headers and builtins).
+  cflags = lib.concatStringsSep " " [
+    "-nostdinc"
+    "--sysroot=${sysroot}"
+    "-B${binutils}/${tp}/bin"
+    "-isystem ${gccLib}/include"
+    "-isystem ${sysroot}/usr/include/${multiarch}"
+    "-isystem ${sysroot}/usr/include"
+    "-march=armv8-a -mtune=cortex-a35"
+    # GCC 10+ calls helpers for atomics (__aarch64_ldadd4_rel ...) that
+    # GCC 9's libgcc lacks; the Cortex-A35 (ARMv8.0, no LSE) would take the
+    # plain instructions anyway.
+    "-mno-outline-atomics"
+  ];
+  cxxflags = lib.concatStringsSep " " [
+    "-nostdinc -nostdinc++"
+    "--sysroot=${sysroot}"
+    "-B${binutils}/${tp}/bin"
+    "-isystem ${sysroot}/usr/include/c++/9"
+    "-isystem ${sysroot}/usr/include/${multiarch}/c++/9"
+    "-isystem ${sysroot}/usr/include/c++/9/backward"
+    "-isystem ${gccLib}/include"
+    "-isystem ${sysroot}/usr/include/${multiarch}"
+    "-isystem ${sysroot}/usr/include"
+    "-march=armv8-a -mtune=cortex-a35"
+    # GCC 10+ calls helpers for atomics (__aarch64_ldadd4_rel ...) that
+    # GCC 9's libgcc lacks; the Cortex-A35 (ARMv8.0, no LSE) would take the
+    # plain instructions anyway.
+    "-mno-outline-atomics"
+  ];
+  ldflags = lib.concatStringsSep " " [
+    "-B${sysroot}/usr/lib/${multiarch}"
+    "-B${gccLib}"
+    "-L${sysroot}/usr/lib/gcc/${multiarch}/9"
+    "-L${sysroot}/usr/lib/${multiarch}"
+    "-L${sysroot}/lib/${multiarch}"
+    "-Wl,-rpath-link,${sysroot}/usr/lib/${multiarch}:${sysroot}/lib/${multiarch}"
+    "-Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1"
+  ];
+  # Linking C++: the sysroot's libstdc++, never GCC's own (-nostdlib++).
+  driver = name: compiler: flags: linkFlags: libs: pkgs.writeShellScript name ''
+    for a in "$@"; do
+      case "$a" in
+        -c|-S|-E|-M|-MM) exec ${gcc}/bin/${tp}-${compiler} ${flags} "$@" ;;
+      esac
+    done
+    exec ${gcc}/bin/${tp}-${compiler} ${flags} ${linkFlags} "$@" ${libs}
+  '';
+  cc = driver "arkos-gcc" "gcc" cflags ldflags "-lm";
+  cxx = driver "arkos-g++" "g++" cxxflags "-nostdlib++ ${ldflags}" "-lstdc++ -lm";
+
+  # SDL3, built for the device against the sysroot and shipped inside the
+  # port. Only what the handheld uses: KMS/DRM video
+  # with EGL/GLES, ALSA, evdev/udev input. Those libraries (libdrm, libgbm,
+  # libEGL, libGLESv2, libasound, libudev) are dlopen'ed from the device.
+  sdl3 = pkgs.stdenv.mkDerivation {
+    pname = "sdl3-r36s";
+    inherit (pkgs.sdl3) version src;
+    nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
+    env = {
+      PKG_CONFIG_LIBDIR = "${sysroot}/usr/lib/${multiarch}/pkgconfig:${sysroot}/usr/share/pkgconfig";
+      PKG_CONFIG_SYSROOT_DIR = "${sysroot}";
+    };
+    cmakeFlags = [
+      "-DCMAKE_SYSTEM_NAME=Linux"
+      "-DCMAKE_SYSTEM_PROCESSOR=aarch64"
+      "-DCMAKE_SYSROOT=${sysroot}"
+      "-DCMAKE_C_COMPILER=${cc}"
+      "-DCMAKE_CXX_COMPILER=${cxx}"
+      "-DCMAKE_AR=${binutils}/bin/${tp}-ar"
+      "-DCMAKE_RANLIB=${binutils}/bin/${tp}-ranlib"
+      "-DCMAKE_STRIP=${binutils}/bin/${tp}-strip"
+      "-DCMAKE_BUILD_TYPE=Release"
+      "-DCMAKE_SKIP_RPATH=ON"
+      "-DSDL_SHARED=ON" "-DSDL_STATIC=OFF"
+      "-DSDL_TESTS=OFF" "-DSDL_EXAMPLES=OFF" "-DSDL_INSTALL_TESTS=OFF"
+      "-DSDL_X11=OFF" "-DSDL_WAYLAND=OFF" "-DSDL_VULKAN=OFF" "-DSDL_OPENGL=OFF"
+      "-DSDL_PULSEAUDIO=OFF" "-DSDL_PIPEWIRE=OFF" "-DSDL_JACK=OFF" "-DSDL_SNDIO=OFF"
+      "-DSDL_DBUS=OFF" "-DSDL_IBUS=OFF" "-DSDL_LIBURING=OFF" "-DSDL_CAMERA=OFF"
+      # No X11/Wayland on purpose: the documented way past SDL's desktop check.
+      "-DSDL_UNIX_CONSOLE_BUILD=ON"
+      "-DSDL_KMSDRM=ON" "-DSDL_ALSA=ON" "-DSDL_LIBUDEV=ON" "-DSDL_OPENGLES=ON"
+    ];
     dontPatchELF = true;
     dontStrip = true;
-    dontPatchShebangs = true;
-    dontCheckForBrokenSymlinks = true;
-
-    installPhase = ''
-      runHook preInstall
-      mkdir -p "$out"
-
-      if [ -d usr ]; then
-        cp -a . "$out/"
-      elif [ -d sysroot/usr ]; then
-        cp -a sysroot/. "$out/"
-      else
-        top=
-        for d in *; do
-          if [ -d "$d/usr" ]; then top="$d"; break; fi
-        done
-        if [ -z "$top" ]; then
-          echo "arkos-sysroot: unrecognized tarball layout (no usr/):" >&2
-          find . -maxdepth 3 -type d >&2 || true
-          exit 1
-        fi
-        cp -a "$top"/. "$out/"
-      fi
-
-      test -d "$out/usr" || {
-        echo "arkos-sysroot: missing $out/usr after install" >&2
-        exit 1
-      }
-
-      for base in "$out/usr/include" "$out/usr/lib" "$out/lib"; do
-        if [ -d "$base/aarch64-linux-gnu" ] && [ ! -e "$base/aarch64-unknown-linux-gnu" ]; then
-          ln -sfn aarch64-linux-gnu "$base/aarch64-unknown-linux-gnu"
-        fi
-      done
-
-      mkdir -p "$out/usr/include/KHR"
-      cp -f ${khrplatformH} "$out/usr/include/KHR/khrplatform.h"
-
-      # Debian libc.so linker scripts embed absolute /lib/... paths. Rewrite
-      # ONLY the multiarch absolute prefixes (not a bare "/lib/" which would
-      # re-match inside /nix/store/.../lib/... and double the path).
-      find "$out" -type f \( -name 'libc.so' -o -name 'libpthread.so' -o -name 'libm.so' -o -name 'libdl.so' -o -name 'librt.so' -o -name 'libutil.so' -o -name 'libresolv.so' -o -name 'libanl.so' -o -name 'libBrokenLocale.so' -o -name 'libthread_db.so' \) 2>/dev/null | while read -r f; do
-        if grep -qE 'GROUP|INPUT' "$f" 2>/dev/null; then
-          echo "patching linker script $f"
-          # Match only when the path starts at a token boundary (space, (, =).
-          sed -i -E \
-            -e "s#(^|[[:space:](=])/usr/lib/aarch64-linux-gnu/#\1$out/usr/lib/aarch64-linux-gnu/#g" \
-            -e "s#(^|[[:space:](=])/lib/aarch64-linux-gnu/#\1$out/lib/aarch64-linux-gnu/#g" \
-            "$f" || true
-        fi
-      done
-
-      ln -sfn . "$out/sysroot"
-      echo "arkos-sysroot ready" > "$out/SYSROOT.txt"
-      runHook postInstall
-    '';
-
-    meta = with lib; {
-      description = "ArkOS / R36S aarch64 sysroot (glibc + SDL2 + GLES)";
-      license = licenses.free;
-      platforms = platforms.linux;
-      hydraPlatforms = [];
-    };
+    dontFixup = true;
   };
 
-  crossPkgs = pkgsCross.aarch64-multiplatform;
-  crossCc = crossPkgs.stdenv.cc;
-  targetPrefix = crossCc.targetPrefix;
+  arkosSysroot = sysroot;
 
-  # Wrappers inject -nostdinc + ordered isystem so:
-  #   1) libstdc++ *headers* from nixpkgs gcc (compile only)
-  #   2) gcc fixed headers (stddef.h)
-  #   3) ArkOS glibc headers only (never gcc's modern sys-include)
-  # That avoids __attr_dealloc_free errors from mixing glibc 2.30 cdefs with
-  # modern stdlib.h, and keeps #include_next <stdlib.h> working.
-  #
-  # Link is different: GCC 15's libstdc++/libgcc_s need GLIBC_2.32–2.38, but
-  # ArkOS is ~2.30. g++ also injects an absolute path to its own libstdc++.so,
-  # so -L order alone is ignored. We therefore:
-  #   - compile with modern headers + _GLIBCXX_USE_CXX11_ABI=0 (old ABI)
-  #   - -nostdlib++ so g++ does not force its libstdc++; link sysroot -lstdc++
-  #   - -static-libgcc (libgcc.a has no versioned GLIBC_2.3x deps)
-  #   - --allow-shlib-undefined for DT_NEEDED of sysroot libs (e.g. opusfile
-  #     from SDL2_mixer) that exist on the device at runtime
-  mkWrappers = sysroot: let
-    gcc = crossCc.cc;
-    tp = lib.removeSuffix "-" targetPrefix; # aarch64-unknown-linux-gnu
-    libdir = "${sysroot}/usr/lib/aarch64-linux-gnu";
-    cxxInc = "${gcc}/include/c++/${gcc.version}";
-    cxxIncTarget = "${cxxInc}/${tp}";
-    fixedInc = "${gcc}/lib/gcc/${tp}/${gcc.version}/include";
-    fixedInc2 = "${gcc}/lib/gcc/${tp}/${gcc.version}/include-fixed";
-    libgccDir = "${gcc}/lib/gcc/${tp}/${gcc.version}";
-    gccLibOut = lib.getLib gcc;
-    libgccLib = "${gccLibOut}/lib";
-    libgccLibTarget = "${gccLibOut}/${tp}/lib";
-    # Compile-only flags (safe with -c). No -L/-B lib paths that pull Scrt1.o.
-    # -fno-exceptions: avoid GCC 15 libgcc_eh (_dl_find_object / GLIBC_2.35).
-    # Milestone 1 does not rely on C++ exceptions.
-    commonCompile = ''
-      -nostdinc \
-      --sysroot=${sysroot} \
-      -isystem ${fixedInc} \
-      -isystem ${fixedInc2} \
-      -isystem ${sysroot}/usr/include/aarch64-linux-gnu \
-      -isystem ${sysroot}/usr/include \
-      -pthread \
-      -fno-exceptions \
-      -march=armv8-a \
-      -mtune=cortex-a35 \
-    '';
-    commonCompileCxx = ''
-      -nostdinc \
-      -D_GLIBCXX_USE_CXX11_ABI=0 \
-      --sysroot=${sysroot} \
-      -isystem ${cxxInc} \
-      -isystem ${cxxIncTarget} \
-      -isystem ${cxxInc}/backward \
-      -isystem ${fixedInc} \
-      -isystem ${fixedInc2} \
-      -isystem ${sysroot}/usr/include/aarch64-linux-gnu \
-      -isystem ${sysroot}/usr/include \
-      -pthread \
-      -fno-exceptions \
-      -march=armv8-a \
-      -mtune=cortex-a35 \
-    '';
-    # Link flags: sysroot first for libc/SDL; add modern gcc -L only so
-    # -shared-libgcc can find libgcc_s (stdc++ is still the absolute sysroot
-    # path in the cxx wrapper — not -lstdc++).
-    # Explicit dynamic linker so the binary runs on ArkOS (not /nix/store/.../ld).
-    commonLink = ''
-      --sysroot=${sysroot} \
-      -Wl,--sysroot=${sysroot} \
-      -Wl,--dynamic-linker=/lib/ld-linux-aarch64.so.1 \
-      -B${libdir} \
-      -B${libgccDir} \
-      -L${libdir} \
-      -L${sysroot}/usr/lib \
-      -L${sysroot}/lib \
-      -L${sysroot}/lib/aarch64-linux-gnu \
-      -L${libgccDir} \
-      -L${libgccLib} \
-      -L${libgccLibTarget} \
-      -shared-libgcc \
-      -Wl,-Bdynamic \
-      -pthread \
-      -Wl,-rpath-link,${libdir} \
-      -Wl,-rpath-link,${sysroot}/usr/lib/aarch64-linux-gnu \
-      -Wl,-rpath-link,${sysroot}/lib/aarch64-linux-gnu \
-      -Wl,-rpath-link,${sysroot}/usr/lib/aarch64-linux-gnu/pulseaudio \
-      -Wl,-rpath-link,${sysroot}/lib/aarch64-linux-gnu/pulseaudio \
-      -Wl,--allow-shlib-undefined \
-      -Wl,--as-needed \
-      -march=armv8-a \
-      -mtune=cortex-a35 \
-    '';
-  in {
-    cc = writeShellScript "aarch64-arkos-gcc" ''
-      export PATH="${crossCc.bintools}/bin:$PATH"
-      is_compile=
-      for a in "$@"; do
-        case "$a" in
-          -c|-S|-E|-M|-MM|-MD|-MMD) is_compile=1 ;;
-        esac
-      done
-      if [ -n "$is_compile" ]; then
-        exec ${gcc}/bin/${targetPrefix}gcc \
-          -B${crossCc.bintools}/bin \
-          ${commonCompile} \
-          "$@"
-      else
-        exec ${gcc}/bin/${targetPrefix}gcc \
-          -B${crossCc.bintools}/bin \
-          ${commonCompile} \
-          ${commonLink} \
-          "$@"
-      fi
-    '';
-    # Link sysroot libstdc++ by absolute path so g++ cannot pick GCC 15's
-    # (which requires GLIBCXX_3.4.32 not present on ArkOS).
-    cxx = writeShellScript "aarch64-arkos-g++" ''
-      export PATH="${crossCc.bintools}/bin:$PATH"
-      is_compile=
-      for a in "$@"; do
-        case "$a" in
-          -c|-S|-E|-M|-MM|-MD|-MMD) is_compile=1 ;;
-        esac
-      done
-      if [ -n "$is_compile" ]; then
-        exec ${gcc}/bin/${targetPrefix}g++ \
-          -B${crossCc.bintools}/bin \
-          ${commonCompileCxx} \
-          "$@"
-      else
-        stdcpp=
-        for cand in \
-          "${libdir}/libstdc++.so" \
-          "${libdir}/libstdc++.so.6" \
-          "${sysroot}/usr/lib/libstdc++.so" \
-          "${sysroot}/usr/lib/libstdc++.so.6" \
-          "${sysroot}/lib/aarch64-linux-gnu/libstdc++.so" \
-          "${sysroot}/lib/aarch64-linux-gnu/libstdc++.so.6"
-        do
-          if [ -e "$cand" ]; then stdcpp="$cand"; break; fi
-        done
-        if [ -z "$stdcpp" ]; then
-          echo "aarch64-arkos-g++: no libstdc++ in sysroot" >&2
-          exit 1
-        fi
-        exec ${gcc}/bin/${targetPrefix}g++ \
-          -B${crossCc.bintools}/bin \
-          ${commonCompileCxx} \
-          -nostdlib++ \
-          ${commonLink} \
-          "$@" \
-          -Wl,--no-as-needed "$stdcpp" -Wl,--as-needed
-      fi
-    '';
-  };
-
+in rec {
+  inherit arkosSysroot;
   mkSuperTuxR36s = {
     src
   , version
   , pname ? "supertux-milestone1-r36s"
   , enableSound ? true
   }:
-    let
-      wrappers = mkWrappers arkosSysroot;
-    in
     stdenv.mkDerivation {
       inherit pname version src;
 
       nativeBuildInputs = [
         cmake
         pkg-config
-        crossCc.bintools
+        cross.bintools
       ];
 
       strictDeps = true;
@@ -289,17 +183,16 @@ let
         "-DCMAKE_SYSTEM_NAME=Linux"
         "-DCMAKE_SYSTEM_PROCESSOR=aarch64"
         "-DCMAKE_SYSROOT=${arkosSysroot}"
-        "-DCMAKE_FIND_ROOT_PATH=${arkosSysroot}"
+        "-DCMAKE_FIND_ROOT_PATH=${arkosSysroot};${sdl3}"
+        "-DSDL3_DIR=${sdl3}/lib/cmake/SDL3"
+        "-DCMAKE_AR=${binutils}/bin/${tp}-ar"
+        "-DCMAKE_RANLIB=${binutils}/bin/${tp}-ranlib"
         "-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER"
         "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY"
         "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY"
         "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY"
-        "-DCMAKE_C_COMPILER=${wrappers.cc}"
-        "-DCMAKE_CXX_COMPILER=${wrappers.cxx}"
-        "-DCMAKE_C_COMPILER_WORKS=1"
-        "-DCMAKE_CXX_COMPILER_WORKS=1"
-        "-DCMAKE_C_COMPILER_FORCED=TRUE"
-        "-DCMAKE_CXX_COMPILER_FORCED=TRUE"
+        "-DCMAKE_C_COMPILER=${cc}"
+        "-DCMAKE_CXX_COMPILER=${cxx}"
         # Device binary must use ArkOS libs at runtime, not nix store paths.
         # Skipping RPATH rewrite also avoids cmake_install.cmake failing when
         # the linked RUNPATH does not contain the sysroot's /usr/lib/... path.
@@ -307,7 +200,8 @@ let
         "-DCMAKE_SKIP_INSTALL_RPATH=ON"
         "-DCMAKE_BUILD_WITH_INSTALL_RPATH=OFF"
         "-DCMAKE_INSTALL_RPATH="
-        "-DENABLE_SDL2=ON"
+        "-DENABLE_SDL3=ON"
+        "-DMEDIA_DIR=${media}"
         "-DENABLE_GLES2=ON"
         "-DENABLE_OPENGL=ON"
         "-DENABLE_GP2X=OFF"
@@ -337,7 +231,6 @@ let
         export PKG_CONFIG_DIR=""
         export PKG_CONFIG_PATH=""
         export PKG_CONFIG_LIBDIR="${arkosSysroot}/usr/lib/aarch64-linux-gnu/pkgconfig:${arkosSysroot}/usr/lib/pkgconfig:${arkosSysroot}/usr/share/pkgconfig"
-        pkg-config --exists sdl2 && pkg-config --modversion sdl2 || true
 
         ZLIB_LIB=
         for cand in \
@@ -367,6 +260,7 @@ let
         fi
         cp -a "$src/data/." $out/share/supertux-milestone1/
         chmod -R u+w $out/share/supertux-milestone1
+        install -Dm755 ${sdl3}/lib/libSDL3.so.0 $out/lib/libSDL3.so.0
         # README + simple launcher are real files under mk/r36s/.
         PREFIX="$out" MK_R36S="${../mk/r36s}" \
           bash ${../mk/r36s/scripts/package-r36s-share.sh}
@@ -457,7 +351,4 @@ let
     };
 
 
-in
-{
-  inherit arkosSysroot mkSuperTuxR36s mkSuperTuxR36sPortMaster mkSuperTuxR36sPortMasterZip;
 }

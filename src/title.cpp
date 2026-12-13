@@ -9,7 +9,6 @@
 #include <errno.h>
 #include <unistd.h>
 #include "platform_config.h"
-#include <SDL_image.h>
 
 #ifndef WIN32
 #include <sys/types.h>
@@ -477,7 +476,7 @@ if (app_loop_active())
         }
       else if(menu == options_menu
                || menu == options_touch_menu
-#ifdef USE_SDL2
+#ifdef USE_SDL3
                || menu == options_gamepad_device_menu
 #endif
               )
@@ -487,7 +486,7 @@ if (app_loop_active())
       else if(menu == load_game_menu)
         {
           if(title_last_event.type == SDL_KEYDOWN
-             && title_last_event.key.keysym.sym == SDLK_DELETE)
+             && st_key(title_last_event) == SDLK_DELETE)
             {
             int slot = menu->get_active_item_id();
 if (app_loop_active())

@@ -27,17 +27,12 @@
 let
   i686Glibc = pkgsi686Linux.glibc;
 
-  qemuI386 =
-    if builtins.pathExists "${qemu}/bin/qemu-i386-static" then
-      "${qemu}/bin/qemu-i386-static"
-    else
-      "${qemu}/bin/qemu-i386";
-
   bashInterp = "${bash}/bin/bash";
 
   # Move every Intel 80386 EXEC/DYN under root to a .real + qemu wrapper.
   wrapI686HostTools = ''
-    QEMU="${qemuI386}"
+    QEMU="${qemu}/bin/qemu-i386-static"
+    if [ ! -x "$QEMU" ]; then QEMU="${qemu}/bin/qemu-i386"; fi
     GPREFIX="${i686Glibc}"
     BASH="${bashInterp}"
     echo "Wrapping i686 host tools under $ROOT with $QEMU -L $GPREFIX"
